@@ -541,21 +541,26 @@ final class CinematicDirector {
 				seenTerminal.remove(ts.id());
 			}
 			if (ts.alive() && !seenTerminal.contains(ts.id())) {
-				// Check distance to nearest enemy sub (not the torpedo's intercept estimate)
+				// Check distance to nearest enemy vessel (not the torpedo's intercept estimate)
 				var torpPos = ts.pose().position();
+				SubmarineSnapshot closestTarget = null;
+				double closestDist = 600.0;
 				for (var s : subs) {
-					if (s.id() == ts.ownerId())
-						continue; // skip the launcher
+					if (s.id() == ts.ownerId() || s.hp() <= 0 || s.forfeited())
+						continue; // skip the launcher and dead targets
 					var sp = s.pose().position();
 					double dx = torpPos.x() - sp.x(), dy = torpPos.y() - sp.y(), dz = torpPos.z() - sp.z();
 					double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-					if (dist < 600) {
-						seenTerminal.add(ts.id());
-						removeWeaponFollowups(ts.id());
-						enqueueShot(new Shot(ShotType.TORPEDO_TERMINAL, ts.id(), s.id(), 30f, 2f,
-								TransitionType.DRAMATIC_ZOOM));
-						break;
+					if (dist < closestDist) {
+						closestDist = dist;
+						closestTarget = s;
 					}
+				}
+				if (closestTarget != null) {
+					seenTerminal.add(ts.id());
+					removeWeaponFollowups(ts.id());
+					enqueueShot(new Shot(ShotType.TORPEDO_TERMINAL, ts.id(), closestTarget.id(), 30f, 2f,
+							TransitionType.DRAMATIC_ZOOM));
 				}
 			}
 		}

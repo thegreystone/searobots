@@ -100,4 +100,17 @@ class ReplayHeaderTest {
 		assertEquals(1234, shortened.matchDurationTicks());
 		assertEquals(base, shortened.withMatchDurationTicks(base.matchDurationTicks()));
 	}
+
+	@Test
+	void toMatchConfigPreservesMultiVesselSubmarineCount() {
+		var defs = List.of(new ReplayHeader.SubDef(0, "Gemini", "GE", 0xFF3CDC78, 0, 0, -100, false),
+				new ReplayHeader.SubDef(1, "Claude", "CL", 0xFFDC5050, 1000, 0, -100, false),
+				new ReplayHeader.SubDef(2, "Codex", "CO", 0xFF508CFF, 2000, 0, -100, false),
+				new ReplayHeader.SubDef(3, "Ship Drone 1", "SH", 0xFFD2DCE6, 3000, 0, 0, true),
+				new ReplayHeader.SubDef(4, "Ship Drone 2", "SH", 0xFFFFB428, 4000, 0, 0, true));
+		var header = new ReplayHeader(ReplayFormat.VERSION, SEED, 50, 30000, 1000, -700, -400,
+				new BattleArea.Circular(7000), defs);
+
+		assertEquals(5, header.toMatchConfig().submarineCount());
+	}
 }

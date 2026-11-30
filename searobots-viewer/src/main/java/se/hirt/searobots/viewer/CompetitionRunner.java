@@ -104,7 +104,7 @@ final class CompetitionRunner {
 	private volatile boolean cancelled;
 
 	record Phase(String description, long seed, PhaseType type, String nameA, Supplier<SubmarineController> factoryA,
-			String nameB, Supplier<SubmarineController> factoryB) {
+			java.awt.Color colorA, String nameB, Supplier<SubmarineController> factoryB, java.awt.Color colorB) {
 	}
 
 	enum PhaseType {
@@ -120,6 +120,11 @@ final class CompetitionRunner {
 	}
 
 	void start(List<Competitor> competitors, SubmarineCompetition.CompetitionFormat format) {
+		start(competitors, null, format);
+	}
+
+	void start(
+		List<Competitor> competitors, List<java.awt.Color> colors, SubmarineCompetition.CompetitionFormat format) {
 		this.competitors = competitors;
 		this.masterSeed = format.masterSeed();
 		this.navDurationTicks = format.navDurationSeconds() * 50;
@@ -143,9 +148,11 @@ final class CompetitionRunner {
 		// Build phase list: nav phases for each competitor on each seed,
 		// then combat phases for each pair on each seed
 		for (long seed : seeds) {
-			for (var c : competitors) {
+			for (int i = 0; i < competitors.size(); i++) {
+				var c = competitors.get(i);
+				var color = (colors != null && i < colors.size()) ? colors.get(i) : null;
 				phases.add(new Phase(String.format("NAV: %s #%s", shortName(c.name()), hexSeed(seed)), seed,
-						PhaseType.NAV, c.name(), c.factory(), null, null));
+						PhaseType.NAV, c.name(), c.factory(), color, null, null, null));
 			}
 		}
 		for (long seed : seeds) {
@@ -153,10 +160,12 @@ final class CompetitionRunner {
 				for (int j = i + 1; j < competitors.size(); j++) {
 					var a = competitors.get(i);
 					var b = competitors.get(j);
+					var colorA = (colors != null && i < colors.size()) ? colors.get(i) : null;
+					var colorB = (colors != null && j < colors.size()) ? colors.get(j) : null;
 					phases.add(new Phase(
 							String.format("COMBAT: %s vs %s #%s", shortName(a.name()), shortName(b.name()),
 									hexSeed(seed)),
-							seed, PhaseType.COMBAT, a.name(), a.factory(), b.name(), b.factory()));
+							seed, PhaseType.COMBAT, a.name(), a.factory(), colorA, b.name(), b.factory(), colorB));
 				}
 			}
 		}
@@ -306,8 +315,9 @@ final class CompetitionRunner {
 		simManager.setWorld(world);
 		sim.setSpeedMultiplier(currentSpeedMultiplier);
 		var recorded = SimulationListeners.composite(listener, simManager.recorderFor(world));
+		var colors = phase.colorA() != null ? List.of(phase.colorA()) : null;
 		currentThread = Thread.ofPlatform().daemon().name("competition-nav")
-				.start(() -> sim.run(world, controllers, configs, recorded));
+				.start(() -> sim.run(world, controllers, configs, null, colors, recorded));
 	}
 
 	SimulationLoop currentSim() {
@@ -414,8 +424,10 @@ final class CompetitionRunner {
 		System.out.printf("[comp] setWorld in %dms%n", System.currentTimeMillis() - tSetWorld);
 		sim.setSpeedMultiplier(currentSpeedMultiplier);
 		var recorded = SimulationListeners.composite(listener, simManager.recorderFor(world));
+		List<java.awt.Color> colors = (phase.colorA() != null || phase.colorB() != null)
+				? java.util.Arrays.asList(phase.colorA(), phase.colorB()) : null;
 		currentThread = Thread.ofPlatform().daemon().name("competition-combat")
-				.start(() -> sim.run(world, controllers, configs, recorded));
+				.start(() -> sim.run(world, controllers, configs, null, colors, recorded));
 	}
 
 	private void updateScore() {

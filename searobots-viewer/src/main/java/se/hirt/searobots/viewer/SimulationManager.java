@@ -85,7 +85,7 @@ final class SimulationManager {
 	 */
 	void start(
 		GeneratedWorld world, List<SubmarineController> controllers, List<VehicleConfig> vehicleConfigs,
-		List<Double> headings) {
+		List<Double> headings, List<java.awt.Color> colors) {
 		stop();
 
 		var sim = new SimulationLoop();
@@ -118,17 +118,18 @@ final class SimulationManager {
 
 		// Start paused so all viewers can register before ticks flow
 		sim.setPaused(true);
-		currentThread = Thread.ofPlatform().daemon().name("sim-loop").start(() -> {
-			if (headings != null) {
-				sim.run(world, controllers, vehicleConfigs, headings, fanOut);
-			} else {
-				sim.run(world, controllers, vehicleConfigs, fanOut);
-			}
-		});
+		currentThread = Thread.ofPlatform().daemon().name("sim-loop")
+				.start(() -> sim.run(world, controllers, vehicleConfigs, headings, colors, fanOut));
+	}
+
+	void start(
+		GeneratedWorld world, List<SubmarineController> controllers, List<VehicleConfig> vehicleConfigs,
+		List<Double> headings) {
+		start(world, controllers, vehicleConfigs, headings, null);
 	}
 
 	void start(GeneratedWorld world, List<SubmarineController> controllers, List<VehicleConfig> vehicleConfigs) {
-		start(world, controllers, vehicleConfigs, null);
+		start(world, controllers, vehicleConfigs, null, null);
 	}
 
 	/** What {@link #startReplay} hands back: the parsed header and the world rebuilt from it. */
