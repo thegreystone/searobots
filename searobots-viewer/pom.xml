@@ -19,6 +19,7 @@
         <jme.version>3.8.1-stable</jme.version>
         <exec.mainClass>se.hirt.searobots.viewer.SubmarineScene3D</exec.mainClass>
         <shade.skip>false</shade.skip>
+        <lwjgl.native.os>windows</lwjgl.native.os>
     </properties>
 
     <dependencies>
@@ -84,6 +85,18 @@
             </activation>
             <properties>
                 <exec.jvmArgs>-XstartOnFirstThread</exec.jvmArgs>
+                <lwjgl.native.os>macos</lwjgl.native.os>
+            </properties>
+        </profile>
+        <profile>
+            <id>linux</id>
+            <activation>
+                <os>
+                    <name>linux</name>
+                </os>
+            </activation>
+            <properties>
+                <lwjgl.native.os>linux</lwjgl.native.os>
             </properties>
         </profile>
         <profile>
@@ -96,6 +109,53 @@
             <properties>
                 <exec.jvmArgs>-Ddummy=true</exec.jvmArgs>
             </properties>
+        </profile>
+        <profile>
+            <id>native</id>
+            <properties>
+                <shade.skip>true</shade.skip>
+            </properties>
+            <build>
+                <resources>
+                    <resource>
+                        <directory>src/main/resources</directory>
+                    </resource>
+                    <resource>
+                        <directory>${java.home}/lib</directory>
+                        <includes>
+                            <include>fontconfig.bfc</include>
+                        </includes>
+                        <targetPath>META-INF/native-image/searobots-fonts</targetPath>
+                    </resource>
+                </resources>
+                <plugins>
+                    <plugin>
+                        <groupId>org.graalvm.buildtools</groupId>
+                        <artifactId>native-maven-plugin</artifactId>
+                        <version>1.1.19</version>
+                        <executions>
+                            <execution>
+                                <id>build-native</id>
+                                <goals>
+                                    <goal>compile-no-fork</goal>
+                                </goals>
+                                <phase>package</phase>
+                            </execution>
+                        </executions>
+                        <configuration>
+                            <imageName>searobots-viewer</imageName>
+                            <mainClass>se.hirt.searobots.viewer.SubmarineScene3D</mainClass>
+                            <fallback>false</fallback>
+                            <useArgFile>true</useArgFile>
+                            <buildArgs>
+                                <buildArg>--enable-native-access=ALL-UNNAMED</buildArg>
+                                <buildArg>-Djava.awt.headless=true</buildArg>
+                                <buildArg>-H:IncludeResources=^(META-INF/)?${lwjgl.native.os}/(x64|arm64)/org/lwjgl/.*$</buildArg>
+                            </buildArgs>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
         </profile>
     </profiles>
 
