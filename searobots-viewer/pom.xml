@@ -99,20 +99,6 @@
             <properties>
                 <lwjgl.native.os>linux</lwjgl.native.os>
             </properties>
-            <build>
-                <plugins>
-                    <plugin>
-                        <groupId>org.graalvm.buildtools</groupId>
-                        <artifactId>native-maven-plugin</artifactId>
-                        <version>1.1.19</version>
-                        <configuration>
-                            <buildArgs combine.children="append">
-                                <buildArg>--enable-monitoring=jfr</buildArg>
-                            </buildArgs>
-                        </configuration>
-                    </plugin>
-                </plugins>
-            </build>
         </profile>
         <profile>
             <id>windows</id>
@@ -192,6 +178,11 @@
                             <buildArgs>
                                 <buildArg>--enable-native-access=ALL-UNNAMED</buildArg>
                                 <buildArg>-Djava.awt.headless=true</buildArg>
+                                <!-- Enable JFR in native builds (active on Linux/macOS SubstrateVM today;
+                                     Windows SubstrateVM in Oracle GraalVM 25 ignores jfr, handled gracefully
+                                     by SimulationJfrEvents' FlightRecorder.isAvailable() guard). -->
+                                <buildArg>--enable-monitoring=jfr</buildArg>
+                                <buildArg>-R:+FlightRecorder</buildArg>
                                 <!-- Cap Serial GC heap so worst-case full-GC pauses stay bounded on high-RAM hosts. -->
                                 <buildArg>-R:MaxHeapSize=2g</buildArg>
                                 <buildArg>-R:MinHeapSize=256m</buildArg>

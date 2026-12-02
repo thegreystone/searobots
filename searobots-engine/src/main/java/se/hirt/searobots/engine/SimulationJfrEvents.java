@@ -32,6 +32,7 @@ import jdk.jfr.Category;
 import jdk.jfr.Description;
 import jdk.jfr.Event;
 import jdk.jfr.EventType;
+import jdk.jfr.FlightRecorder;
 import jdk.jfr.Label;
 import jdk.jfr.Name;
 import jdk.jfr.StackTrace;
@@ -48,9 +49,9 @@ final class SimulationJfrEvents {
 	static final String TICK_EVENT_NAME = "se.hirt.searobots.SimulationTick";
 	static final String PHASE_EVENT_NAME = "se.hirt.searobots.SimulationPhase";
 	static final String TERRAIN_EVENT_NAME = "se.hirt.searobots.TerrainMotion";
-	private static final EventType TICK_TYPE = EventType.getEventType(SimulationTick.class);
-	private static final EventType PHASE_TYPE = EventType.getEventType(SimulationPhase.class);
-	private static final EventType TERRAIN_TYPE = EventType.getEventType(TerrainMotion.class);
+	private static final EventType TICK_TYPE = eventTypeOrNull(SimulationTick.class);
+	private static final EventType PHASE_TYPE = eventTypeOrNull(SimulationPhase.class);
+	private static final EventType TERRAIN_TYPE = eventTypeOrNull(TerrainMotion.class);
 	private static final AtomicLong RUN_IDS = new AtomicLong();
 
 	@Name(TICK_EVENT_NAME)
@@ -181,12 +182,22 @@ final class SimulationJfrEvents {
 	private SimulationJfrEvents() {
 	}
 
+	private static EventType eventTypeOrNull(Class<? extends Event> eventClass) {
+		try {
+			if (!FlightRecorder.isAvailable())
+				return null;
+			return EventType.getEventType(eventClass);
+		} catch (Throwable _) {
+			return null;
+		}
+	}
+
 	static long nextRunId() {
 		return RUN_IDS.incrementAndGet();
 	}
 
 	static SimulationTick beginTick() {
-		if (!TICK_TYPE.isEnabled())
+		if (TICK_TYPE == null || !TICK_TYPE.isEnabled())
 			return null;
 		var event = new SimulationTick();
 		event.begin();
@@ -194,7 +205,7 @@ final class SimulationJfrEvents {
 	}
 
 	static SimulationPhase beginPhase() {
-		if (!PHASE_TYPE.isEnabled())
+		if (PHASE_TYPE == null || !PHASE_TYPE.isEnabled())
 			return null;
 		var event = new SimulationPhase();
 		event.begin();
@@ -202,7 +213,7 @@ final class SimulationJfrEvents {
 	}
 
 	static TerrainMotion beginTerrainMotion() {
-		if (!TERRAIN_TYPE.isEnabled())
+		if (TERRAIN_TYPE == null || !TERRAIN_TYPE.isEnabled())
 			return null;
 		var event = new TerrainMotion();
 		event.begin();
