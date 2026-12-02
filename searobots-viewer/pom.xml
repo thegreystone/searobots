@@ -20,6 +20,7 @@
         <exec.mainClass>se.hirt.searobots.viewer.SubmarineScene3D</exec.mainClass>
         <shade.skip>false</shade.skip>
         <lwjgl.native.os>windows</lwjgl.native.os>
+        <native.windows.subsystem>WINDOWS</native.windows.subsystem>
     </properties>
 
     <dependencies>
@@ -98,6 +99,47 @@
             <properties>
                 <lwjgl.native.os>linux</lwjgl.native.os>
             </properties>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.graalvm.buildtools</groupId>
+                        <artifactId>native-maven-plugin</artifactId>
+                        <version>1.1.19</version>
+                        <configuration>
+                            <buildArgs combine.children="append">
+                                <buildArg>--enable-monitoring=jfr</buildArg>
+                            </buildArgs>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <profile>
+            <id>windows</id>
+            <activation>
+                <os>
+                    <family>windows</family>
+                </os>
+            </activation>
+            <build>
+                <plugins>
+                    <!-- Inert unless -Pnative activates the compile-no-fork execution.
+                         Links as a GUI-subsystem executable (no black console window on Explorer
+                         double-click) and embeds the multi-size icon + VS_VERSION_INFO resource. -->
+                    <plugin>
+                        <groupId>org.graalvm.buildtools</groupId>
+                        <artifactId>native-maven-plugin</artifactId>
+                        <version>1.1.19</version>
+                        <configuration>
+                            <buildArgs combine.children="append">
+                                <buildArg>-H:NativeLinkerOption=/SUBSYSTEM:${native.windows.subsystem}</buildArg>
+                                <buildArg>-H:NativeLinkerOption=/ENTRY:mainCRTStartup</buildArg>
+                                <buildArg>-H:NativeLinkerOption=${project.basedir}/src/windows/searobots-viewer.res</buildArg>
+                            </buildArgs>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
         </profile>
         <profile>
             <id>non-mac</id>
@@ -150,12 +192,26 @@
                             <buildArgs>
                                 <buildArg>--enable-native-access=ALL-UNNAMED</buildArg>
                                 <buildArg>-Djava.awt.headless=true</buildArg>
+                                <!-- Cap Serial GC heap so worst-case full-GC pauses stay bounded on high-RAM hosts. -->
+                                <buildArg>-R:MaxHeapSize=2g</buildArg>
+                                <buildArg>-R:MinHeapSize=256m</buildArg>
+                                <!-- Isolate build-host JVM from JMC / IDE attach probes that trigger RMI init. -->
+                                <buildArg>-J-XX:-UsePerfData</buildArg>
+                                <buildArg>-J-XX:+DisableAttachMechanism</buildArg>
                                 <buildArg>-H:IncludeResources=^(META-INF/)?${lwjgl.native.os}/(x64|arm64)/org/lwjgl/.*$</buildArg>
                             </buildArgs>
                         </configuration>
                     </plugin>
                 </plugins>
             </build>
+        </profile>
+        <!-- Debug helper: `mvn package -Pnative,native-console -DskipTests` keeps stdout/stderr
+             attached to the parent terminal on Windows instead of /SUBSYSTEM:WINDOWS. -->
+        <profile>
+            <id>native-console</id>
+            <properties>
+                <native.windows.subsystem>CONSOLE</native.windows.subsystem>
+            </properties>
         </profile>
     </profiles>
 

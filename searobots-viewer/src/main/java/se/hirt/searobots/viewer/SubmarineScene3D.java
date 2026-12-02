@@ -1576,7 +1576,7 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 	 * palette's "Load latest replay" action.
 	 */
 	private void loadLatestReplay() {
-		java.nio.file.Path dir = java.nio.file.Path.of("replays");
+		java.nio.file.Path dir = SimulationManager.replayDirectory();
 		// The current live match is being recorded to an open, still-growing file; never
 		// offer it as "latest" or the reader would parse it mid-write.
 		var recording = standaloneSimManager.currentRecordingFile();

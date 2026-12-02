@@ -4,13 +4,122 @@ on:
   push:
     tags:
       - 'v*'
+  # Manual dry-run trigger from the Actions tab: builds native viewer bundles and
+  # uploads them as workflow artifacts without creating a GitHub Release or deploying
+  # to Maven Central.
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  native-viewer:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest,  suffix: linux-x86_64 }
+          - { os: windows-latest, suffix: windows-x86_64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up GraalVM 25
+        uses: graalvm/setup-graalvm@v1
+        with:
+          java-version: '25'
+          distribution: 'graalvm'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          cache: maven
+
+      - name: Install native dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential zlib1g-dev libfreetype6-dev libfontconfig1-dev \
+            libgl1-mesa-dev libasound2-dev libx11-dev libxcursor-dev \
+            libxrandr-dev libxinerama-dev libxi-dev
+
+      - name: Set up MSVC (Windows)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Set version from tag
+        if: github.event_name == 'push'
+        shell: bash
+        run: mvn -B versions:set -DnewVersion="${GITHUB_REF_NAME#v}" -DgenerateBackupPoms=false
+
+      - name: Compute artifact version
+        shell: bash
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+            echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          else
+            VER=$(mvn -B -q help:evaluate -Dexpression=project.version -DforceStdout)
+            echo "VERSION=${VER}" >> "$GITHUB_ENV"
+          fi
+
+      - name: Refresh Win32 version resource (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $cleanVer = ($env:VERSION -split '-')[0]
+          $parts = $cleanVer.Split('.')
+          $maj = if ($parts.Length -gt 0) { [int]$parts[0] } else { 0 }
+          $min = if ($parts.Length -gt 1) { [int]$parts[1] } else { 0 }
+          $pat = if ($parts.Length -gt 2) { [int]$parts[2] } else { 0 }
+          rc.exe /nologo `
+            "/dSEAROBOTS_VER_MAJOR=$maj" `
+            "/dSEAROBOTS_VER_MINOR=$min" `
+            "/dSEAROBOTS_VER_PATCH=$pat" `
+            "/dSEAROBOTS_VER_STR=\`"$($env:VERSION)\`"" `
+            /fo searobots-viewer/src/windows/searobots-viewer.res `
+            searobots-viewer/src/windows/searobots-viewer.rc
+
+      - name: Build native viewer
+        run: mvn -B package -Pnative -DskipTests
+
+      - name: Package native bundle (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          STAGE="target/searobots-viewer-${VERSION}-${{ matrix.suffix }}"
+          mkdir -p "$STAGE"
+          cp searobots-viewer/target/searobots-viewer "$STAGE/"
+          chmod +x "$STAGE/searobots-viewer"
+          find searobots-viewer/target -maxdepth 1 -name '*.so*' -exec cp {} "$STAGE/" \;
+          tar -C target -czf "target/searobots-viewer-${VERSION}-${{ matrix.suffix }}.tar.gz" \
+            "searobots-viewer-${VERSION}-${{ matrix.suffix }}"
+
+      - name: Package native bundle (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $stage = New-Item -ItemType Directory -Force "target/stage"
+          Copy-Item searobots-viewer/target/searobots-viewer.exe $stage
+          Copy-Item searobots-viewer/target/*.dll $stage
+          Compress-Archive -Path "$stage/*" `
+            -DestinationPath "target/searobots-viewer-$($env:VERSION)-${{ matrix.suffix }}.zip" -Force
+
+      # Note: Windows signing + Inno Setup installer creation run post-release via
+      # .\scripts\sign-release.ps1 -Tag <tag> on the maintainer's machine (Certum SimplySign
+      # requires SimplySign Desktop + mobile OTP, and building the installer after signing
+      # ensures the installed files in Program Files are Authenticode-signed too).
+      - name: Upload native viewer artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-viewer-${{ matrix.suffix }}
+          path: |
+            target/searobots-viewer-*-${{ matrix.suffix }}.tar.gz
+            target/searobots-viewer-*-${{ matrix.suffix }}.zip
+
   release:
+    if: github.event_name == 'push'
+    needs: [ native-viewer ]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
 
@@ -40,6 +149,12 @@ jobs:
           cp searobots-viewer/target/searobots-viewer-${VERSION}-standalone.jar \
              searobots-viewer/target/searobots-${VERSION}.jar
 
+      - name: Download native viewer bundles
+        uses: actions/download-artifact@v7
+        with:
+          path: native-artifacts
+          merge-multiple: true
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
@@ -48,6 +163,7 @@ jobs:
             searobots-viewer/target/searobots-[0-9]*.jar
             searobots-api/target/searobots-api-*.jar
             searobots-engine/target/searobots-engine-*.jar
+            native-artifacts/searobots-viewer-*
 
       - name: Publish API, Engine, and thin Viewer to Maven Central
         env:
