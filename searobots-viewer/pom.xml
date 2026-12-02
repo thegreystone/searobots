@@ -183,9 +183,10 @@
                                      by SimulationJfrEvents' FlightRecorder.isAvailable() guard). -->
                                 <buildArg>--enable-monitoring=jfr</buildArg>
                                 <buildArg>-R:+FlightRecorder</buildArg>
-                                <!-- Cap Serial GC heap so worst-case full-GC pauses stay bounded on high-RAM hosts. -->
+                                <!-- Cap Serial GC heap so worst-case full-GC pauses stay bounded on high-RAM hosts,
+                                     with a 512 MB floor to avoid setup-time heap-expansion Full GCs during terrain load. -->
                                 <buildArg>-R:MaxHeapSize=2g</buildArg>
-                                <buildArg>-R:MinHeapSize=256m</buildArg>
+                                <buildArg>-R:MinHeapSize=512m</buildArg>
                                 <!-- Isolate build-host JVM from JMC / IDE attach probes that trigger RMI init. -->
                                 <buildArg>-J-XX:-UsePerfData</buildArg>
                                 <buildArg>-J-XX:+DisableAttachMechanism</buildArg>

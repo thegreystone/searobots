@@ -181,7 +181,8 @@ Key runtime details:
 
 1. **GUI Subsystem & Heap Ergonomics**: Windows native builds link with `/SUBSYSTEM:WINDOWS` and
    `/ENTRY:mainCRTStartup` (no console window) and cap SubstrateVM's Serial GC heap at
-   `-R:MaxHeapSize=2g` / `-R:MinHeapSize=256m` so full-GC pauses stay short on high-RAM machines.
+   `-R:MaxHeapSize=2g` / `-R:MinHeapSize=512m` so full-GC pauses stay short on high-RAM machines
+   while avoiding heap-expansion Full GCs during initial terrain and tree-scatter generation.
    Build-host JVMs use `-J-XX:-UsePerfData` and `-J-XX:+DisableAttachMechanism` so running JMC or
    IDE attach probes cannot trigger RMI initialization during image generation.
 2. **Self-Contained Font Configuration**: `SubmarineScene3D.configureNativeAwt()` runs Java2D in
