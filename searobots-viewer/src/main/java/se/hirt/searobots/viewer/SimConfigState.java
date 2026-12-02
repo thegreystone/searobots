@@ -34,6 +34,8 @@ import com.jme3.app.state.BaseAppState;
 import com.jme3.input.KeyInput;
 import com.jme3.input.controls.ActionListener;
 import com.jme3.input.controls.KeyTrigger;
+import com.jme3.math.ColorRGBA;
+import com.jme3.math.Vector3f;
 import com.simsilica.lemur.*;
 import com.simsilica.lemur.component.SpringGridLayout;
 import com.simsilica.lemur.style.ElementId;
@@ -41,6 +43,7 @@ import se.hirt.searobots.api.SubmarineController;
 import se.hirt.searobots.api.VehicleConfig;
 import se.hirt.searobots.engine.ControllerLoader;
 
+import java.awt.Color;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -48,26 +51,87 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Supplier;
 
 /**
- * Lemur-based simulation configuration dialog, replacing the Swing SimConfigDialog. Shown as a
- * modal popup via PopupState.
+ * Lemur-based simulation configuration dialog ({@code F2}) with a dynamic Sins-style vessel roster,
+ * per-vessel color selectors, quick presets, and mode switching with roster memory.
  */
 final class SimConfigState extends BaseAppState {
 
+	static final int MODE_FFA = 0;
+	static final int MODE_COMPETITION = 1;
+	static final int MAX_VESSELS = 12;
+
+	static final int OPT_GEMINI = 0;
+	static final int OPT_CLAUDE = 1;
+	static final int OPT_CODEX = 2;
+	static final int OPT_DEFAULT = 3;
+	static final int OPT_SUB_DRONE = 4;
+	static final int OPT_SHIP_DRONE = 5;
+
+	enum ColorOption {
+		GREEN("Green", new Color(60, 220, 120)),
+		RED("Red", new Color(220, 80, 80)),
+		BLUE("Blue", new Color(80, 140, 255)),
+		GOLD("Gold", new Color(255, 180, 40)),
+		MAGENTA("Magenta", new Color(200, 80, 220)),
+		CYAN("Cyan", new Color(80, 220, 220)),
+		ORANGE("Orange", new Color(255, 125, 45)),
+		SILVER("Silver", new Color(210, 220, 230));
+
+		private final String displayName;
+		private final Color awtColor;
+		private final ColorRGBA jmeColor;
+
+		ColorOption(String displayName, Color awtColor) {
+			this.displayName = displayName;
+			this.awtColor = awtColor;
+			this.jmeColor = new ColorRGBA(awtColor.getRed() / 255f, awtColor.getGreen() / 255f,
+					awtColor.getBlue() / 255f, 1f);
+		}
+
+		String displayName() {
+			return displayName;
+		}
+
+		Color awtColor() {
+			return awtColor;
+		}
+
+		ColorRGBA jmeColor() {
+			return jmeColor.clone();
+		}
+	}
+
 	record ShipOption(String displayName, String className, Supplier<SubmarineController> factory,
 			VehicleConfig vehicleConfig) {
+		boolean isSurface() {
+			return vehicleConfig != null && vehicleConfig.surfaceLocked();
+		}
+
 		@Override
 		public String toString() {
 			return displayName;
 		}
 	}
 
-	private static final CopyOnWriteArrayList<ShipOption> SHIP_OPTIONS = initShipOptions();
+	record VesselSlot(int optionIndex, int colorIndex) {
+		ShipOption option() {
+			return SHIP_OPTIONS.get(optionIndex);
+		}
+
+		ColorOption color() {
+			return ColorOption.values()[colorIndex];
+		}
+	}
+
+	static final CopyOnWriteArrayList<ShipOption> SHIP_OPTIONS = initShipOptions();
 
 	private static CopyOnWriteArrayList<ShipOption> initShipOptions() {
 		var list = new CopyOnWriteArrayList<ShipOption>();
-		list.add(new ShipOption("(empty)", null, null, null));
+		for (String key : List.of("gemini", "claude", "codex", "default", "drone", "target")) {
+			registerIfAbsent(list, ControllerLoader.resolve(key));
+		}
 		for (var b : ControllerLoader.allBuiltIns()) {
-			list.add(new ShipOption(b.displayName(), b.className(), b.factory(), b.vehicleConfig()));
+			registerIfAbsent(list, b);
 		}
 		ClassLoader extraLoader = resolveExtraClassLoader(System.getProperty("searobots.extraCp"));
 		for (var sp : ControllerLoader.discoverServiceProviders(extraLoader)) {
@@ -112,35 +176,243 @@ final class SimConfigState extends BaseAppState {
 		return list.size() - 1;
 	}
 
-	private static final String[] SIM_TYPES = {"Free patrol", "Competition (nav + combat)"};
+	private static final String[] SIM_TYPES = {"Free-for-all", "Competition (2-way)"};
 	private static final String[] SPEED_OPTIONS = {"1x", "2x", "4x", "8x", "16x"};
+	private static final ColorRGBA REMOVE_BUTTON_COLOR = new ColorRGBA(0.95f, 0.55f, 0.55f, 1f);
+	private static final ColorRGBA HINT_COLOR = new ColorRGBA(0.72f, 0.80f, 0.88f, 1f);
+
+	/**
+	 * Mutable working state for the configuration dialog. Committed to static persistent fields on
+	 * confirm and discarded on cancel, while also usable directly in headless unit tests.
+	 */
+	static final class RosterDraft {
+		int simTypeIndex;
+		List<VesselSlot> roster;
+		List<VesselSlot> savedFreeForAllRoster;
+
+		RosterDraft(int simTypeIndex, List<VesselSlot> roster, List<VesselSlot> savedFreeForAllRoster) {
+			this.simTypeIndex = simTypeIndex;
+			this.roster = new ArrayList<>(roster);
+			this.savedFreeForAllRoster = savedFreeForAllRoster != null ? List.copyOf(savedFreeForAllRoster) : null;
+		}
+
+		boolean isCompetition() {
+			return simTypeIndex == MODE_COMPETITION;
+		}
+
+		void toggleMode() {
+			setMode(isCompetition() ? MODE_FFA : MODE_COMPETITION);
+		}
+
+		void setMode(int newMode) {
+			if (newMode == simTypeIndex)
+				return;
+			if (newMode == MODE_COMPETITION) {
+				savedFreeForAllRoster = List.copyOf(roster);
+				roster = new ArrayList<>(trimForCompetition(roster));
+			} else {
+				if (savedFreeForAllRoster != null && !savedFreeForAllRoster.isEmpty()) {
+					roster = new ArrayList<>(savedFreeForAllRoster);
+					savedFreeForAllRoster = null;
+				}
+			}
+			simTypeIndex = newMode;
+		}
+
+		void applyPreset(List<VesselSlot> preset) {
+			roster = new ArrayList<>(preset);
+			savedFreeForAllRoster = null;
+		}
+
+		boolean addSub() {
+			if (isCompetition() || roster.size() >= MAX_VESSELS)
+				return false;
+			roster.add(nextSubSlot(roster));
+			return true;
+		}
+
+		boolean addSurfaceShip() {
+			if (isCompetition() || roster.size() >= MAX_VESSELS)
+				return false;
+			roster.add(nextSurfaceShipSlot(roster));
+			return true;
+		}
+
+		boolean removeSlot(int index) {
+			if (isCompetition() || roster.size() <= 1 || index < 0 || index >= roster.size())
+				return false;
+			roster.remove(index);
+			return true;
+		}
+
+		VesselSlot cycleColor(int index) {
+			var cur = roster.get(index);
+			var next = new VesselSlot(cur.optionIndex(), (cur.colorIndex() + 1) % ColorOption.values().length);
+			roster.set(index, next);
+			return next;
+		}
+
+		VesselSlot cycleOption(int index) {
+			var cur = roster.get(index);
+			int nextOpt = nextAllowedOptionIndex(cur.optionIndex(), isCompetition());
+			var next = new VesselSlot(nextOpt, cur.colorIndex());
+			roster.set(index, next);
+			return next;
+		}
+	}
 
 	// Persistent selections (survive dialog close/reopen)
-	// TODO: Currently fixed to two vessel slots (2-way); extend to allow adding an arbitrary number
-	// of boats into the water (multiple submarines, cargo ships / surface traffic, etc.).
-	// Defaults: Claude vs Codex. Overridable via -Dsearobots.ship1 / -Dsearobots.ship2 or
-	// --ship1 / --ship2 with a built-in name, index, or external SubmarineController FQCN.
-	static int selectedShip1Index = shipIndexFromProperty("searobots.ship1", 2);
-	static int selectedShip2Index = shipIndexFromProperty("searobots.ship2", 1);
+	// Default duel: Gemini (Green) vs Claude (Red).
+	// Overridable via -Dsearobots.ships / --ships ("Gemini:cyan,Claude:red,Codex:blue,Ship Drone*2"),
+	// or -Dsearobots.ship1 / -Dsearobots.ship2 / --ship1 / --ship2 with built-in names, indices,
+	// or external SubmarineController FQCNs.
+	static List<VesselSlot> selectedRoster = resolveInitialRoster(System.getProperty("searobots.ships"),
+			System.getProperty("searobots.ship1"), System.getProperty("searobots.ship2"));
+	static List<VesselSlot> savedFreeForAllRoster;
+	static int selectedSpeedMultiplier = 1;
+	static int selectedSimType = MODE_FFA;
 
-	private static int shipIndexFromProperty(String property, int defaultIndex) {
-		String value = System.getProperty(property);
+	static List<VesselSlot> duelPreset() {
+		return List.of(new VesselSlot(OPT_GEMINI, ColorOption.GREEN.ordinal()),
+				new VesselSlot(OPT_CLAUDE, ColorOption.RED.ordinal()));
+	}
+
+	static List<VesselSlot> threeWayPreset() {
+		return List.of(new VesselSlot(OPT_GEMINI, ColorOption.GREEN.ordinal()),
+				new VesselSlot(OPT_CLAUDE, ColorOption.RED.ordinal()),
+				new VesselSlot(OPT_CODEX, ColorOption.BLUE.ordinal()));
+	}
+
+	static List<VesselSlot> threeWayWithShipsPreset() {
+		return List.of(new VesselSlot(OPT_GEMINI, ColorOption.GREEN.ordinal()),
+				new VesselSlot(OPT_CLAUDE, ColorOption.RED.ordinal()),
+				new VesselSlot(OPT_CODEX, ColorOption.BLUE.ordinal()),
+				new VesselSlot(OPT_SHIP_DRONE, ColorOption.SILVER.ordinal()),
+				new VesselSlot(OPT_SHIP_DRONE, ColorOption.GOLD.ordinal()));
+	}
+
+	static List<VesselSlot> resolveInitialRoster(String shipsProp, String ship1Prop, String ship2Prop) {
+		ClassLoader extraLoader = resolveExtraClassLoader(System.getProperty("searobots.extraCp"));
+		if (shipsProp != null && !shipsProp.isBlank()) {
+			var parsed = parseShipsSpec(shipsProp, extraLoader);
+			return parsed.isEmpty() ? duelPreset() : parsed;
+		}
+
+		int slot1Opt = resolveLegacyShipProperty("searobots.ship1", ship1Prop, OPT_GEMINI, extraLoader);
+		int slot2Opt = resolveLegacyShipProperty("searobots.ship2", ship2Prop, OPT_CLAUDE, extraLoader);
+
+		var roster = new ArrayList<VesselSlot>();
+		if (slot1Opt >= 0) {
+			roster.add(new VesselSlot(slot1Opt, ColorOption.GREEN.ordinal()));
+		}
+		if (slot2Opt >= 0) {
+			roster.add(new VesselSlot(slot2Opt, ColorOption.RED.ordinal()));
+		}
+		return List.copyOf(roster);
+	}
+
+	/**
+	 * Parses a comma-separated {@code -Dsearobots.ships} / {@code --ships} specification:
+	 * {@code name[:color][*count]} (built-in display name substring, numeric index, or external
+	 * {@link SubmarineController} FQCN; case-insensitive color match). Also tolerates
+	 * {@code name[*count][:color]}.
+	 */
+	static List<VesselSlot> parseShipsSpec(String spec) {
+		return parseShipsSpec(spec, resolveExtraClassLoader(System.getProperty("searobots.extraCp")));
+	}
+
+	static List<VesselSlot> parseShipsSpec(String spec, ClassLoader extraLoader) {
+		var result = new ArrayList<VesselSlot>();
+		if (spec == null || spec.isBlank())
+			return List.of();
+
+		for (String rawEntry : spec.split(",")) {
+			String entry = rawEntry.trim();
+			if (entry.isEmpty())
+				continue;
+
+			String namePart;
+			String colorPart = null;
+			int colon = entry.indexOf(':');
+			if (colon >= 0) {
+				namePart = entry.substring(0, colon).trim();
+				colorPart = entry.substring(colon + 1).trim();
+			} else {
+				namePart = entry;
+			}
+
+			int count = 1;
+			if (colorPart != null && colorPart.contains("*")) {
+				int star = colorPart.lastIndexOf('*');
+				count = parseCount(colorPart.substring(star + 1).trim(), entry);
+				colorPart = colorPart.substring(0, star).trim();
+			} else if (namePart.contains("*")) {
+				int star = namePart.lastIndexOf('*');
+				count = parseCount(namePart.substring(star + 1).trim(), entry);
+				namePart = namePart.substring(0, star).trim();
+			}
+
+			int optIdx = resolveOrRegisterShip(namePart, extraLoader);
+			if (optIdx < 0) {
+				System.err.println("searobots.ships entry '" + entry + "' matches no vessel type; skipping");
+				continue;
+			}
+
+			int explicitColor = -1;
+			if (colorPart != null && !colorPart.isEmpty()) {
+				explicitColor = findColorOptionIndex(colorPart);
+				if (explicitColor < 0) {
+					System.err.println("searobots.ships color '" + colorPart + "' in '" + entry
+							+ "' matches no palette color; using automatic color");
+				}
+			}
+
+			boolean surface = SHIP_OPTIONS.get(optIdx).isSurface();
+			for (int i = 0; i < count && result.size() < MAX_VESSELS; i++) {
+				int colorIdx = explicitColor >= 0 ? explicitColor : nextColorIndex(result, surface);
+				result.add(new VesselSlot(optIdx, colorIdx));
+			}
+		}
+		return List.copyOf(result);
+	}
+
+	private static int parseCount(String countText, String fullEntry) {
+		try {
+			int n = Integer.parseInt(countText);
+			if (n >= 1)
+				return n;
+		} catch (NumberFormatException ignored) {
+		}
+		System.err.println("Invalid vessel count in '" + fullEntry + "'; using 1");
+		return 1;
+	}
+
+	private static boolean isEmptySpec(String value) {
+		if (value == null)
+			return false;
+		String needle = value.trim().toLowerCase(Locale.ROOT);
+		return needle.equals("empty") || needle.equals("(empty)") || needle.equals("none");
+	}
+
+	private static int resolveLegacyShipProperty(
+		String property, String value, int defaultIndex, ClassLoader extraLoader) {
 		if (value == null || value.isBlank())
 			return defaultIndex;
-		int resolved = resolveOrRegisterShip(value, resolveExtraClassLoader(System.getProperty("searobots.extraCp")));
-		if (resolved >= 0) {
-			return resolved;
-		}
+		if (isEmptySpec(value))
+			return -1;
+		int matched = resolveOrRegisterShip(value, extraLoader);
+		if (matched >= 0)
+			return matched;
 		System.err.println(property + "=" + value + " matches no ship option; using default");
 		return defaultIndex;
 	}
 
 	/**
-	 * Resolves a ship selector (built-in display name substring, numeric index, or external
+	 * Resolves a ship selector (built-in display name match, numeric index, or external
 	 * {@link SubmarineController} FQCN) and dynamically registers external controllers into
 	 * {@link #SHIP_OPTIONS} so they also appear in the interactive configuration dialog.
 	 *
-	 * @return index into {@link #SHIP_OPTIONS}, or {@code -1} if unresolved
+	 * @return index into {@link #SHIP_OPTIONS}, or {@code -1} if unresolved or empty
 	 */
 	static int resolveOrRegisterShip(String spec, ClassLoader extraLoader) {
 		if (spec == null || spec.isBlank()) {
@@ -148,8 +420,8 @@ final class SimConfigState extends BaseAppState {
 		}
 		String trimmed = spec.trim();
 		String needle = trimmed.toLowerCase(Locale.ROOT);
-		if ("empty".equals(needle) || "none".equals(needle)) {
-			return 0;
+		if (isEmptySpec(needle)) {
+			return -1;
 		}
 		// 1. Exact class-name match against already-registered options
 		for (int i = 0; i < SHIP_OPTIONS.size(); i++) {
@@ -157,8 +429,13 @@ final class SimConfigState extends BaseAppState {
 				return i;
 			}
 		}
-		// 2. Display name substring match (for short names like "Claude", "Codex", "Gemini")
+		// 2. Display name exact match, then substring match (for short names like "Claude", "Codex", "Gemini")
 		if (!trimmed.contains(".")) {
+			for (int i = 0; i < SHIP_OPTIONS.size(); i++) {
+				if (SHIP_OPTIONS.get(i).displayName().toLowerCase(Locale.ROOT).equals(needle)) {
+					return i;
+				}
+			}
 			for (int i = 0; i < SHIP_OPTIONS.size(); i++) {
 				if (SHIP_OPTIONS.get(i).displayName().toLowerCase(Locale.ROOT).contains(needle)) {
 					return i;
@@ -183,25 +460,70 @@ final class SimConfigState extends BaseAppState {
 	}
 
 	static void applyCliOverrides(String ship1Spec, String ship2Spec, String extraCp, Integer speedMultiplier) {
+		applyCliOverrides(null, ship1Spec, ship2Spec, extraCp, speedMultiplier);
+	}
+
+	static void applyCliOverrides(
+		String shipsSpec, String ship1Spec, String ship2Spec, String extraCp, Integer speedMultiplier) {
 		ClassLoader loader = resolveExtraClassLoader(
 				extraCp != null ? extraCp : System.getProperty("searobots.extraCp"));
 		for (var provider : ControllerLoader.discoverServiceProviders(loader)) {
 			registerIfAbsent(SHIP_OPTIONS, provider);
 		}
-		if (ship1Spec != null && !ship1Spec.isBlank()) {
-			int idx = resolveOrRegisterShip(ship1Spec, loader);
-			if (idx >= 0) {
-				selectedShip1Index = idx;
+		if (shipsSpec != null && !shipsSpec.isBlank()) {
+			var parsed = parseShipsSpec(shipsSpec, loader);
+			if (!parsed.isEmpty()) {
+				selectedRoster = parsed;
+				savedFreeForAllRoster = null;
 			} else {
-				System.err.println("--ship1=" + ship1Spec + " matches no built-in ship or SubmarineController class");
+				System.err.println("--ships=" + shipsSpec + " matched no vessel types");
 			}
-		}
-		if (ship2Spec != null && !ship2Spec.isBlank()) {
-			int idx = resolveOrRegisterShip(ship2Spec, loader);
-			if (idx >= 0) {
-				selectedShip2Index = idx;
-			} else {
-				System.err.println("--ship2=" + ship2Spec + " matches no built-in ship or SubmarineController class");
+		} else {
+			boolean hasShip1 = ship1Spec != null && !ship1Spec.isBlank();
+			boolean hasShip2 = ship2Spec != null && !ship2Spec.isBlank();
+			if (hasShip1 || hasShip2) {
+				VesselSlot slot0 = !selectedRoster.isEmpty() ? selectedRoster.get(0)
+						: new VesselSlot(OPT_GEMINI, ColorOption.GREEN.ordinal());
+				VesselSlot slot1 = selectedRoster.size() > 1 ? selectedRoster.get(1)
+						: new VesselSlot(OPT_CLAUDE, ColorOption.RED.ordinal());
+				boolean keep0 = true;
+				boolean keep1 = selectedRoster.size() > 1 || hasShip2;
+				if (hasShip1) {
+					if (isEmptySpec(ship1Spec)) {
+						keep0 = false;
+					} else {
+						int idx = resolveOrRegisterShip(ship1Spec, loader);
+						if (idx >= 0) {
+							slot0 = new VesselSlot(idx, slot0.colorIndex());
+						} else {
+							System.err.println(
+									"--ship1=" + ship1Spec + " matches no built-in ship or SubmarineController class");
+						}
+					}
+				}
+				if (hasShip2) {
+					if (isEmptySpec(ship2Spec)) {
+						keep1 = false;
+					} else {
+						int idx = resolveOrRegisterShip(ship2Spec, loader);
+						if (idx >= 0) {
+							slot1 = new VesselSlot(idx, slot1.colorIndex());
+						} else {
+							System.err.println(
+									"--ship2=" + ship2Spec + " matches no built-in ship or SubmarineController class");
+						}
+					}
+				}
+				var updated = new ArrayList<VesselSlot>();
+				if (keep0)
+					updated.add(slot0);
+				if (keep1)
+					updated.add(slot1);
+				for (int i = 2; i < selectedRoster.size(); i++) {
+					updated.add(selectedRoster.get(i));
+				}
+				selectedRoster = List.copyOf(updated);
+				savedFreeForAllRoster = null;
 			}
 		}
 		if (speedMultiplier != null) {
@@ -219,19 +541,109 @@ final class SimConfigState extends BaseAppState {
 		return List.copyOf(SHIP_OPTIONS);
 	}
 
-	static int selectedSpeedMultiplier = 1;
-	static int selectedSimType = 0;
+	static int findShipOptionIndex(String query) {
+		return resolveOrRegisterShip(query, resolveExtraClassLoader(System.getProperty("searobots.extraCp")));
+	}
+
+	static int findColorOptionIndex(String query) {
+		if (query == null || query.isBlank())
+			return -1;
+		String needle = query.trim().toLowerCase(Locale.ROOT);
+		ColorOption[] colors = ColorOption.values();
+		for (int i = 0; i < colors.length; i++) {
+			if (colors[i].displayName().toLowerCase(Locale.ROOT).equals(needle))
+				return i;
+		}
+		for (int i = 0; i < colors.length; i++) {
+			if (colors[i].displayName().toLowerCase(Locale.ROOT).startsWith(needle))
+				return i;
+		}
+		for (int i = 0; i < colors.length; i++) {
+			if (colors[i].displayName().toLowerCase(Locale.ROOT).contains(needle))
+				return i;
+		}
+		return -1;
+	}
+
+	static List<VesselSlot> trimForCompetition(List<VesselSlot> ffaRoster) {
+		var kept = new ArrayList<VesselSlot>(2);
+		for (var slot : ffaRoster) {
+			if (!slot.option().isSurface()) {
+				kept.add(slot);
+				if (kept.size() == 2)
+					break;
+			}
+		}
+		while (kept.size() < 2) {
+			kept.add(nextSubSlot(kept));
+		}
+		return List.copyOf(kept);
+	}
+
+	static VesselSlot nextSubSlot(List<VesselSlot> existing) {
+		int[] counts = new int[SHIP_OPTIONS.size()];
+		for (var slot : existing) {
+			if (slot.optionIndex() >= 0 && slot.optionIndex() < counts.length) {
+				counts[slot.optionIndex()]++;
+			}
+		}
+		int bestOpt = OPT_GEMINI;
+		int bestCount = Integer.MAX_VALUE;
+		for (int i = 0; i < SHIP_OPTIONS.size(); i++) {
+			if (SHIP_OPTIONS.get(i).isSurface())
+				continue;
+			if (counts[i] < bestCount) {
+				bestCount = counts[i];
+				bestOpt = i;
+			}
+		}
+		return new VesselSlot(bestOpt, nextColorIndex(existing, false));
+	}
+
+	static VesselSlot nextSurfaceShipSlot(List<VesselSlot> existing) {
+		return new VesselSlot(OPT_SHIP_DRONE, nextColorIndex(existing, true));
+	}
+
+	static int nextColorIndex(List<VesselSlot> existing, boolean preferSilver) {
+		ColorOption[] palette = ColorOption.values();
+		int[] counts = new int[palette.length];
+		for (var slot : existing) {
+			if (slot.colorIndex() >= 0 && slot.colorIndex() < counts.length) {
+				counts[slot.colorIndex()]++;
+			}
+		}
+		int silverIdx = ColorOption.SILVER.ordinal();
+		if (preferSilver && counts[silverIdx] == 0) {
+			return silverIdx;
+		}
+		int bestColor = 0;
+		int bestCount = Integer.MAX_VALUE;
+		for (int i = 0; i < palette.length; i++) {
+			if (counts[i] < bestCount) {
+				bestCount = counts[i];
+				bestColor = i;
+			}
+		}
+		return bestColor;
+	}
+
+	static int nextAllowedOptionIndex(int currentIndex, boolean submarinesOnly) {
+		int count = SHIP_OPTIONS.size();
+		for (int step = 1; step <= count; step++) {
+			int next = (currentIndex + step) % count;
+			if (!submarinesOnly || !SHIP_OPTIONS.get(next).isSurface())
+				return next;
+		}
+		return OPT_GEMINI;
+	}
 
 	private Container window;
-	private int ship1Index;
-	private int ship2Index;
+	private RosterDraft draft;
 	private int speedIndex;
-	private int simTypeIndex;
 	private Runnable onConfirm;
 	private TextField seedField;
+	private String currentSeedText = "";
 
-	// Seed: null means "use current seed", non-null means "use this seed"
-	private Long pendingSeed;
 	SubmarineScene3D scene; // for dialogOpen flag
 	// Callback to set the seed externally
 	java.util.function.LongConsumer onSeedChanged;
@@ -252,36 +664,156 @@ final class SimConfigState extends BaseAppState {
 			scene.dialogOpen = true;
 		var app = (SimpleApplication) getApplication();
 
-		ship1Index = selectedShip1Index;
-		ship2Index = selectedShip2Index;
+		draft = openDraftFromSelection();
 		speedIndex = selectedSpeedMultiplier;
-		simTypeIndex = selectedSimType;
+		currentSeedText = seedSupplier != null ? Long.toHexString(seedSupplier.getAsLong()) : "";
+
+		rebuildWindow();
+
+		// Ctrl+V paste into seed field (use GLFW to check Ctrl modifier)
+		var im = app.getInputManager();
+		im.addMapping("PasteSeed", new KeyTrigger(KeyInput.KEY_V));
+		im.addListener((ActionListener) (name, isPressed, tpf) -> {
+			if (!isPressed || seedField == null)
+				return;
+			long win = org.lwjgl.glfw.GLFW.glfwGetCurrentContext();
+			int lctrl = org.lwjgl.glfw.GLFW.glfwGetKey(win, org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_CONTROL);
+			int rctrl = org.lwjgl.glfw.GLFW.glfwGetKey(win, org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT_CONTROL);
+			if (lctrl != org.lwjgl.glfw.GLFW.GLFW_PRESS && rctrl != org.lwjgl.glfw.GLFW.GLFW_PRESS)
+				return;
+			String clip = org.lwjgl.glfw.GLFW.glfwGetClipboardString(win);
+			if (clip != null && !clip.isBlank()) {
+				seedField.setText(clip.trim());
+			}
+		}, "PasteSeed");
+	}
+
+	private void rebuildWindow() {
+		var app = (SimpleApplication) getApplication();
+		if (seedField != null) {
+			currentSeedText = seedField.getText();
+		}
+		if (window != null) {
+			window.removeFromParent();
+		}
 
 		window = new Container(new SpringGridLayout(Axis.Y, Axis.X, FillMode.Even, FillMode.Last));
 		window.addChild(new Label("Simulation Configuration", new ElementId("title")));
 		window.addChild(new Label("")); // spacer
 
 		// Mode selector
-		addSelector(window, "Mode:", SIM_TYPES, simTypeIndex, i -> simTypeIndex = i);
+		var modeRow = window
+				.addChild(new Container(new SpringGridLayout(Axis.X, Axis.Y, FillMode.None, FillMode.Last)));
+		modeRow.addChild(new Label("Mode:  "));
+		var modeBtn = modeRow.addChild(new Button(SIM_TYPES[draft.simTypeIndex]));
+		modeBtn.addClickCommands(b -> {
+			draft.toggleMode();
+			rebuildWindow();
+		});
 
-		// Ship selectors
-		var shipNames = SHIP_OPTIONS.stream().map(ShipOption::displayName).toArray(String[]::new);
-		addSelector(window, "Ship 1 (Blue):", shipNames, ship1Index, i -> ship1Index = i);
-		addSelector(window, "Ship 2 (Red):", shipNames, ship2Index, i -> ship2Index = i);
-
-		// Speed selector
-		addSelector(window, "Initial speed:", SPEED_OPTIONS, speedIndex, i -> speedIndex = i);
+		// Quick presets (visible in Free-for-all mode)
+		if (!draft.isCompetition()) {
+			var presetRow = window
+					.addChild(new Container(new SpringGridLayout(Axis.X, Axis.Y, FillMode.None, FillMode.None)));
+			presetRow.addChild(new Label("Presets:  "));
+			addPresetButton(presetRow, "Duel", duelPreset());
+			addPresetButton(presetRow, "3-Way FFA", threeWayPreset());
+			addPresetButton(presetRow, "3-Way + 2 Ships", threeWayWithShipsPreset());
+		}
 
 		window.addChild(new Label("")); // spacer
+
+		// Vessel roster header
+		String rosterHeader = draft.isCompetition() && draft.savedFreeForAllRoster != null
+				? String.format("Vessels (%d)  (2-way - full roster saved):", draft.roster.size())
+				: String.format("Vessels (%d):", draft.roster.size());
+		var headerLabel = window.addChild(new Label(rosterHeader));
+		if (draft.isCompetition() && draft.savedFreeForAllRoster != null) {
+			headerLabel.setColor(HINT_COLOR);
+		}
+
+		// Vessel rows grid (aligned columns: #slot | Color | Type | [x])
+		var rosterGrid = window
+				.addChild(new Container(new SpringGridLayout(Axis.Y, Axis.X, FillMode.None, FillMode.None)));
+		boolean showRemove = !draft.isCompetition() && draft.roster.size() > 1;
+		for (int i = 0; i < draft.roster.size(); i++) {
+			final int rowIdx = i;
+			var slot = draft.roster.get(i);
+			var slotLabel = new Label(String.format("#%-2d", i + 1));
+			slotLabel.setInsets(new Insets3f(2, 4, 2, 8));
+			rosterGrid.addChild(slotLabel, i, 0);
+
+			var colorOpt = slot.color();
+			var colorBtn = new Button(formatColorButton(colorOpt));
+			colorBtn.setInsets(new Insets3f(2, 4, 2, 8));
+			applyColorStyle(colorBtn, colorOpt);
+			colorBtn.addClickCommands(b -> {
+				var updated = draft.cycleColor(rowIdx);
+				colorBtn.setText(formatColorButton(updated.color()));
+				applyColorStyle(colorBtn, updated.color());
+				layoutWindow();
+			});
+			rosterGrid.addChild(colorBtn, i, 1);
+
+			var typeBtn = new Button(formatOptionButton(slot.option()));
+			typeBtn.setInsets(new Insets3f(2, 4, 2, 8));
+			typeBtn.addClickCommands(b -> {
+				var updated = draft.cycleOption(rowIdx);
+				typeBtn.setText(formatOptionButton(updated.option()));
+				layoutWindow();
+			});
+			rosterGrid.addChild(typeBtn, i, 2);
+
+			if (showRemove) {
+				var removeBtn = new Button("[x]");
+				removeBtn.setColor(REMOVE_BUTTON_COLOR);
+				removeBtn.setHighlightColor(ColorRGBA.White);
+				removeBtn.setInsets(new Insets3f(2, 4, 2, 4));
+				removeBtn.addClickCommands(b -> {
+					if (draft.removeSlot(rowIdx)) {
+						rebuildWindow();
+					}
+				});
+				rosterGrid.addChild(removeBtn, i, 3);
+			}
+		}
+
+		// Add vessel buttons (Free-for-all mode only)
+		if (!draft.isCompetition()) {
+			if (draft.roster.size() < MAX_VESSELS) {
+				var addRow = window
+						.addChild(new Container(new SpringGridLayout(Axis.X, Axis.Y, FillMode.None, FillMode.None)));
+				var addSubBtn = addRow.addChild(new Button("+ Add Sub"));
+				addSubBtn.setInsets(new Insets3f(4, 4, 2, 8));
+				addSubBtn.addClickCommands(b -> {
+					if (draft.addSub()) {
+						rebuildWindow();
+					}
+				});
+				var addShipBtn = addRow.addChild(new Button("+ Add Surface Ship"));
+				addShipBtn.setInsets(new Insets3f(4, 4, 2, 4));
+				addShipBtn.addClickCommands(b -> {
+					if (draft.addSurfaceShip()) {
+						rebuildWindow();
+					}
+				});
+			} else {
+				var capLabel = window.addChild(new Label("(Maximum " + MAX_VESSELS + " vessels reached)"));
+				capLabel.setColor(HINT_COLOR);
+			}
+		}
+
+		window.addChild(new Label("")); // spacer
+
+		// Speed selector
+		addSelector(window, "Initial speed:  ", SPEED_OPTIONS, speedIndex, i -> speedIndex = i);
 
 		// Seed field
 		var seedRow = window
 				.addChild(new Container(new SpringGridLayout(Axis.X, Axis.Y, FillMode.None, FillMode.Last)));
-		seedRow.addChild(new Label("Seed (hex):"));
-		seedField = seedRow
-				.addChild(new TextField(seedSupplier != null ? Long.toHexString(seedSupplier.getAsLong()) : ""));
-		seedField.setPreferredSize(new com.jme3.math.Vector3f(200, 22, 0));
-		pendingSeed = null;
+		seedRow.addChild(new Label("Seed (hex):  "));
+		seedField = seedRow.addChild(new TextField(currentSeedText));
+		seedField.setPreferredSize(new Vector3f(220, 22, 0));
 
 		window.addChild(new Label("")); // spacer
 
@@ -306,27 +838,50 @@ final class SimConfigState extends BaseAppState {
 		var cancelBtn = buttonRow.addChild(new Button("Cancel"));
 		cancelBtn.addClickCommands(b -> close());
 
-		// Center on screen
-		window.setLocalTranslation(app.getCamera().getWidth() * 0.3f, app.getCamera().getHeight() * 0.7f, 10);
-
 		app.getGuiNode().attachChild(window);
+		layoutWindow();
+	}
 
-		// Ctrl+V paste into seed field (use GLFW to check Ctrl modifier)
-		var im = app.getInputManager();
-		im.addMapping("PasteSeed", new KeyTrigger(KeyInput.KEY_V));
-		im.addListener((ActionListener) (name, isPressed, tpf) -> {
-			if (!isPressed || seedField == null)
-				return;
-			long win = org.lwjgl.glfw.GLFW.glfwGetCurrentContext();
-			int lctrl = org.lwjgl.glfw.GLFW.glfwGetKey(win, org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_CONTROL);
-			int rctrl = org.lwjgl.glfw.GLFW.glfwGetKey(win, org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT_CONTROL);
-			if (lctrl != org.lwjgl.glfw.GLFW.GLFW_PRESS && rctrl != org.lwjgl.glfw.GLFW.GLFW_PRESS)
-				return;
-			String clip = org.lwjgl.glfw.GLFW.glfwGetClipboardString(win);
-			if (clip != null && !clip.isBlank()) {
-				seedField.setText(clip.trim());
-			}
-		}, "PasteSeed");
+	private void addPresetButton(Container parent, String label, List<VesselSlot> preset) {
+		var btn = parent.addChild(new Button(label));
+		btn.setInsets(new Insets3f(2, 4, 2, 6));
+		btn.addClickCommands(b -> {
+			draft.applyPreset(preset);
+			rebuildWindow();
+		});
+	}
+
+	private static String formatColorButton(ColorOption color) {
+		return String.format("[ %-7s ]", color.displayName());
+	}
+
+	private static String formatOptionButton(ShipOption option) {
+		return String.format("%-20s", option.displayName());
+	}
+
+	private static void applyColorStyle(Button button, ColorOption color) {
+		ColorRGBA base = color.jmeColor();
+		ColorRGBA highlight = base.clone().interpolateLocal(ColorRGBA.White, 0.35f);
+		button.setColor(base);
+		button.setHighlightColor(highlight);
+		button.setFocusColor(highlight);
+	}
+
+	@Override
+	public void update(float tpf) {
+		if (window != null)
+			layoutWindow();
+	}
+
+	private void layoutWindow() {
+		var camera = getApplication().getCamera();
+		var size = window.getPreferredSize();
+		float scale = Math.min(1f, Math.min((camera.getWidth() - 24f) / Math.max(1, size.x),
+				(camera.getHeight() - 24f) / Math.max(1, size.y)));
+		scale = Math.max(.1f, scale);
+		window.setLocalScale(scale);
+		window.setLocalTranslation((camera.getWidth() - size.x * scale) * .5f,
+				(camera.getHeight() + size.y * scale) * .5f, 10);
 	}
 
 	private void addToggle(
@@ -356,10 +911,7 @@ final class SimConfigState extends BaseAppState {
 	}
 
 	private void confirm() {
-		selectedSimType = simTypeIndex;
-		selectedShip1Index = ship1Index;
-		selectedShip2Index = ship2Index;
-		selectedSpeedMultiplier = speedIndex;
+		commitDraft(draft, speedIndex);
 
 		// Parse seed if changed
 		if (seedField != null && onSeedChanged != null) {
@@ -376,6 +928,18 @@ final class SimConfigState extends BaseAppState {
 		close();
 		if (onConfirm != null)
 			onConfirm.run();
+	}
+
+	static void commitDraft(RosterDraft draft, int speedIdx) {
+		selectedSimType = draft.simTypeIndex;
+		selectedRoster = List.copyOf(draft.roster);
+		savedFreeForAllRoster = draft.savedFreeForAllRoster != null ? List.copyOf(draft.savedFreeForAllRoster) : null;
+		selectedSpeedMultiplier = speedIdx;
+	}
+
+	static RosterDraft openDraftFromSelection() {
+		var initialRoster = selectedRoster.isEmpty() ? duelPreset() : selectedRoster;
+		return new RosterDraft(selectedSimType, initialRoster, savedFreeForAllRoster);
 	}
 
 	/**
@@ -413,6 +977,7 @@ final class SimConfigState extends BaseAppState {
 			window.removeFromParent();
 			window = null;
 		}
+		seedField = null;
 		var im = getApplication().getInputManager();
 		if (im.hasMapping("PasteSeed")) {
 			im.deleteMapping("PasteSeed");
@@ -423,53 +988,57 @@ final class SimConfigState extends BaseAppState {
 	protected void cleanup(Application app) {
 	}
 
-	// --- Static helpers matching the old SimConfigDialog API ---
+	// --- Static helpers ---
 
 	static boolean isCompetitionMode() {
-		return selectedSimType == 1;
+		return selectedSimType == MODE_COMPETITION;
+	}
+
+	static List<VesselSlot> currentRoster() {
+		return List.copyOf(selectedRoster);
+	}
+
+	static int currentRosterSize() {
+		return selectedRoster.size();
 	}
 
 	static List<SubmarineController> currentControllers() {
-		var result = new ArrayList<SubmarineController>();
-		var opt1 = SHIP_OPTIONS.get(selectedShip1Index);
-		var opt2 = SHIP_OPTIONS.get(selectedShip2Index);
-		if (opt1.factory() != null)
-			result.add(opt1.factory().get());
-		if (opt2.factory() != null)
-			result.add(opt2.factory().get());
+		var result = new ArrayList<SubmarineController>(selectedRoster.size());
+		for (var slot : selectedRoster) {
+			result.add(slot.option().factory().get());
+		}
 		return result;
 	}
 
 	static List<VehicleConfig> currentVehicleConfigs() {
-		var result = new ArrayList<VehicleConfig>();
-		var opt1 = SHIP_OPTIONS.get(selectedShip1Index);
-		var opt2 = SHIP_OPTIONS.get(selectedShip2Index);
-		if (opt1.factory() != null)
-			result.add(opt1.vehicleConfig());
-		if (opt2.factory() != null)
-			result.add(opt2.vehicleConfig());
+		var result = new ArrayList<VehicleConfig>(selectedRoster.size());
+		for (var slot : selectedRoster) {
+			result.add(slot.option().vehicleConfig());
+		}
 		return result;
 	}
 
 	static List<String> currentNames() {
-		var result = new ArrayList<String>();
-		var opt1 = SHIP_OPTIONS.get(selectedShip1Index);
-		var opt2 = SHIP_OPTIONS.get(selectedShip2Index);
-		if (opt1.factory() != null)
-			result.add(opt1.displayName());
-		if (opt2.factory() != null)
-			result.add(opt2.displayName());
+		var result = new ArrayList<String>(selectedRoster.size());
+		for (var slot : selectedRoster) {
+			result.add(slot.option().displayName());
+		}
 		return result;
 	}
 
 	static List<Supplier<SubmarineController>> currentFactories() {
-		var result = new ArrayList<Supplier<SubmarineController>>();
-		var opt1 = SHIP_OPTIONS.get(selectedShip1Index);
-		var opt2 = SHIP_OPTIONS.get(selectedShip2Index);
-		if (opt1.factory() != null)
-			result.add(opt1.factory());
-		if (opt2.factory() != null)
-			result.add(opt2.factory());
+		var result = new ArrayList<Supplier<SubmarineController>>(selectedRoster.size());
+		for (var slot : selectedRoster) {
+			result.add(slot.option().factory());
+		}
+		return result;
+	}
+
+	static List<Color> currentColors() {
+		var result = new ArrayList<Color>(selectedRoster.size());
+		for (var slot : selectedRoster) {
+			result.add(slot.color().awtColor());
+		}
 		return result;
 	}
 

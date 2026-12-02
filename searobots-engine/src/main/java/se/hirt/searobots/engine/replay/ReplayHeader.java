@@ -95,9 +95,10 @@ public record ReplayHeader(int formatVersion, long seed, int tickRateHz, long du
 	 */
 	public MatchConfig toMatchConfig() {
 		MatchConfig d = MatchConfig.withDefaults(seed);
+		int submarineCount = (submarines != null && !submarines.isEmpty()) ? submarines.size() : d.submarineCount();
 		return new MatchConfig(seed, tickRateHz > 0 ? tickRateHz : d.tickRateHz(),
 				durationTicks > 0 ? (int) Math.min(durationTicks, Integer.MAX_VALUE) : d.matchDurationTicks(),
-				d.submarineCount(), d.torpedoCount(), startingHp > 0 ? startingHp : d.startingHp(), d.blastRadius(),
+				submarineCount, d.torpedoCount(), startingHp > 0 ? startingHp : d.startingHp(), d.blastRadius(),
 				d.minFuseRadius(), d.maxFuseRadius(), ratedDepth != 0 ? ratedDepth : d.ratedDepth(),
 				crushDepth != 0 ? crushDepth : d.crushDepth(), battleArea != null ? battleArea : d.battleArea(),
 				d.terrainMarginMeters(), d.gridCellMeters(), d.minSeaFloorZ(), d.maxSeaFloorZ(), d.maxSubSpeed(),

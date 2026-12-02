@@ -44,7 +44,16 @@ public record GeneratedWorld(MatchConfig config, TerrainMap terrain, List<Therma
 	 * 2000m apart at the specified operating depth.
 	 */
 	public static GeneratedWorld flatOcean(double floorDepth, double operatingDepth) {
-		var config = MatchConfig.withDefaults(0);
+		return flatOcean(floorDepth, operatingDepth, 2);
+	}
+
+	/**
+	 * Flat ocean floor at the given depth with {@code vesselCount} separated spawn points at the
+	 * specified operating depth.
+	 */
+	public static GeneratedWorld flatOcean(double floorDepth, double operatingDepth, int vesselCount) {
+		int count = Math.max(2, vesselCount);
+		var config = MatchConfig.withDefaults(0).withSubmarineCount(count);
 		double halfSize = config.battleArea() instanceof BattleArea.Circular c ? c.radius() : 7000;
 		double margin = config.terrainMarginMeters();
 		double totalSize = (halfSize + margin) * 2;
@@ -56,7 +65,18 @@ public record GeneratedWorld(MatchConfig config, TerrainMap terrain, List<Therma
 		java.util.Arrays.fill(data, floorDepth);
 		var terrain = new TerrainMap(data, gridSize, gridSize, origin, origin, cellSize);
 
-		var spawns = List.of(new Vec3(-1000, 0, operatingDepth), new Vec3(1000, 0, operatingDepth));
+		List<Vec3> spawns;
+		if (count <= 2) {
+			spawns = List.of(new Vec3(-1000, 0, operatingDepth), new Vec3(1000, 0, operatingDepth));
+		} else {
+			double radius = Math.min(halfSize * 0.6, Math.max(2000.0, count * 450.0));
+			var pts = new java.util.ArrayList<Vec3>(count);
+			for (int i = 0; i < count; i++) {
+				double angle = 2 * Math.PI * i / count;
+				pts.add(new Vec3(Math.cos(angle) * radius, Math.sin(angle) * radius, operatingDepth));
+			}
+			spawns = List.copyOf(pts);
+		}
 
 		return new GeneratedWorld(config, terrain, List.of(), new CurrentField(List.of()), spawns);
 	}
@@ -67,6 +87,13 @@ public record GeneratedWorld(MatchConfig config, TerrainMap terrain, List<Therma
 	 */
 	public static GeneratedWorld deepFlat() {
 		return flatOcean(-1000, -100);
+	}
+
+	/**
+	 * Flat ocean at 1000m depth with {@code vesselCount} separated spawn points at 100m depth.
+	 */
+	public static GeneratedWorld deepFlat(int vesselCount) {
+		return flatOcean(-1000, -100, vesselCount);
 	}
 
 	/**

@@ -108,13 +108,20 @@ public final class SubmarineEntity implements SubmarineOutput {
 
 	public SubmarineEntity(VehicleConfig vehicleConfig, int id, SubmarineController controller, Vec3 spawn,
 			double heading, Color color, int maxHp) {
+		this(vehicleConfig, id, controller, null, spawn, heading, color, maxHp);
+	}
+
+	public SubmarineEntity(VehicleConfig vehicleConfig, int id, SubmarineController controller, String displayName,
+			Vec3 spawn, double heading, Color color, int maxHp) {
 		this.vehicleConfig = vehicleConfig;
 		this.id = id;
 		this.controller = controller;
-		this.displayName = resolveDisplayName(controller);
+		String sanitizedOverride = (displayName != null && !displayName.isBlank())
+				? sanitizeText(displayName, MAX_NAME_LENGTH) : "";
+		this.displayName = !sanitizedOverride.isEmpty() ? sanitizedOverride : resolveDisplayName(controller);
 		// Some tests drive an entity without a controller
 		this.shortName = controller == null ? "XX"
-				: SubmarineSnapshot.toShortName(safeShortName(controller, displayName), displayName);
+				: SubmarineSnapshot.toShortName(safeShortName(controller, this.displayName), this.displayName);
 		this.color = color;
 		this.maxHp = maxHp;
 		this.hp = maxHp;
@@ -124,7 +131,7 @@ public final class SubmarineEntity implements SubmarineOutput {
 		this.heading = heading;
 	}
 
-	private static String resolveDisplayName(SubmarineController controller) {
+	static String resolveDisplayName(SubmarineController controller) {
 		if (controller == null)
 			return "Submarine";
 		String raw = null;
@@ -349,6 +356,10 @@ public final class SubmarineEntity implements SubmarineOutput {
 
 	public int id() {
 		return id;
+	}
+
+	public String name() {
+		return displayName;
 	}
 
 	public SubmarineController controller() {

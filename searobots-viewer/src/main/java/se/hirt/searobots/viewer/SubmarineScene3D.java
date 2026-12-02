@@ -397,7 +397,8 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		}
 
 		LaunchOptions launch = parseLaunchArgs(args);
-		SimConfigState.applyCliOverrides(launch.ship1(), launch.ship2(), launch.extraCp(), launch.speedMultiplier());
+		SimConfigState.applyCliOverrides(launch.ships(), launch.ship1(), launch.ship2(), launch.extraCp(),
+				launch.speedMultiplier());
 
 		String replayPath = launch.replayPath();
 		long seed;
@@ -440,13 +441,14 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		app.start();
 	}
 
-	record LaunchOptions(String replayPath, Long seed, String ship1, String ship2, String extraCp,
+	record LaunchOptions(String replayPath, Long seed, String ships, String ship1, String ship2, String extraCp,
 			Integer speedMultiplier) {
 	}
 
 	static LaunchOptions parseLaunchArgs(String[] args) {
 		String replayPath = null;
 		Long seed = null;
+		String ships = null;
 		String ship1 = null;
 		String ship2 = null;
 		String extraCp = null;
@@ -458,6 +460,13 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 				continue;
 			}
 			switch (arg) {
+			case "--ships" -> {
+				if (i + 1 < args.length && !args[i + 1].isBlank()) {
+					ships = args[++i];
+				} else if (i + 1 < args.length) {
+					i++;
+				}
+			}
 			case "--ship1" -> {
 				if (i + 1 < args.length && !args[i + 1].isBlank()) {
 					ship1 = args[++i];
@@ -513,7 +522,7 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			}
 			}
 		}
-		return new LaunchOptions(replayPath, seed, ship1, ship2, extraCp, speed);
+		return new LaunchOptions(replayPath, seed, ships, ship1, ship2, extraCp, speed);
 	}
 
 	/**
@@ -595,8 +604,9 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 						throw new IllegalStateException("Cannot load replay " + replayPath);
 					standaloneWorld = replay.world();
 				} else {
-					standaloneWorld = standaloneGenerator
-							.generate(se.hirt.searobots.api.MatchConfig.withDefaults(standaloneSeed));
+					int vesselCount = Math.max(2, SimConfigState.currentRosterSize());
+					standaloneWorld = standaloneGenerator.generate(se.hirt.searobots.api.MatchConfig
+							.withDefaults(standaloneSeed).withSubmarineCount(vesselCount));
 				}
 				standaloneMapRenderer = new MapRenderer(standaloneWorld, overlayConfig);
 			}, true));
@@ -1153,8 +1163,9 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			} else {
 				var controllers = SimConfigState.currentControllers();
 				var vehicleConfigs = SimConfigState.currentVehicleConfigs();
+				var colors = SimConfigState.currentColors();
 				if (!controllers.isEmpty()) {
-					standaloneSimManager.start(standaloneWorld, controllers, vehicleConfigs);
+					standaloneSimManager.start(standaloneWorld, controllers, vehicleConfigs, null, colors);
 					var loop = standaloneSimManager.currentLoop();
 					if (loop != null && initialSpeedMultiplier != null && initialSpeedMultiplier > 0) {
 						loop.setSpeedMultiplier(initialSpeedMultiplier);
@@ -1204,7 +1215,8 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			};
 			palette.onRerun = this::restartSim;
 			palette.onConfigure = () -> simConfigState.setEnabled(true);
-			palette.onFlatOcean = () -> loadPatrol(se.hirt.searobots.engine.GeneratedWorld::deepFlat);
+			palette.onFlatOcean = () -> loadPatrol(() -> se.hirt.searobots.engine.GeneratedWorld
+					.deepFlat(Math.max(2, SimConfigState.currentRosterSize())));
 			palette.onLIsland = () -> loadPatrol(se.hirt.searobots.engine.GeneratedWorld::lIslandRecovery);
 			palette.onSeedInput = () -> {
 				String hex = Long.toHexString(standaloneSeed);
@@ -1473,7 +1485,9 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 
 	private void runFreePatrol() {
 		long seed = standaloneSeed;
-		loadPatrol(() -> standaloneGenerator.generate(se.hirt.searobots.api.MatchConfig.withDefaults(seed)));
+		int vesselCount = Math.max(2, SimConfigState.currentRosterSize());
+		loadPatrol(() -> standaloneGenerator
+				.generate(se.hirt.searobots.api.MatchConfig.withDefaults(seed).withSubmarineCount(vesselCount)));
 	}
 
 	private void loadPatrol(java.util.function.Supplier<GeneratedWorld> source) {
@@ -1485,12 +1499,13 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		loadingStatus = new LoadingStatus(.04f, "Generating ocean and islands...");
 		var controllers = SimConfigState.currentControllers();
 		var vehicleConfigs = SimConfigState.currentVehicleConfigs();
+		var colors = SimConfigState.currentColors();
 		loadingWorker.submit(() -> {
 			try {
 				standaloneSimManager.stop();
 				var world = source.get();
 				if (!controllers.isEmpty())
-					standaloneSimManager.start(world, controllers, vehicleConfigs);
+					standaloneSimManager.start(world, controllers, vehicleConfigs, null, colors);
 				enqueue(() -> {
 					replayPath = null;
 					standaloneWorld = world;
@@ -1578,6 +1593,7 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 	private void runCompetition() {
 		var names = SimConfigState.currentNames();
 		var factories = SimConfigState.currentFactories();
+		var colors = SimConfigState.currentColors();
 		if (factories.size() < 2) {
 			System.out.println("Need 2 ships for competition.");
 			return;
@@ -1675,7 +1691,7 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		// Use the current seed as the competition master seed
 		var format = se.hirt.searobots.engine.SubmarineCompetition.CompetitionFormat.standard(standaloneSeed);
 		System.out.printf("Competition master seed: %s%n", Long.toHexString(standaloneSeed));
-		activeCompetition.start(competitors, format);
+		activeCompetition.start(competitors, colors, format);
 	}
 
 	/**
@@ -2266,6 +2282,18 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		subNodes.clear();
 		teamLightsOut.clear();
 		deathPropSpin.clear();
+		bubbleEmitters.clear();
+		seenTorpedoes.clear();
+		tubeDoorOpenUntil.clear();
+		tubeDoorAngle.clear();
+		for (Geometry g : ellipsoidGeoms.values())
+			g.removeFromParent();
+		ellipsoidGeoms.clear();
+		for (Geometry[] arr : terrainPointGeoms.values()) {
+			for (Geometry g : arr)
+				g.removeFromParent();
+		}
+		terrainPointGeoms.clear();
 		for (Node n : trailNodes.values())
 			n.removeFromParent();
 		trailNodes.clear();
@@ -2285,6 +2313,8 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		routeBuffers.clear();
 		lastTrailTick = -1;
 		latestSnapshots = List.of();
+		latestTorpedoSnapshots = List.of();
+		pendingDetonations.clear();
 		completedTick = -1;
 
 		// Position orbit camera at first spawn
@@ -2755,12 +2785,15 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 
 	private void updateCrosshair() {
 		var snapshots = latestSnapshots;
-		// Find any sub with a firing solution
+		// Prefer the selected vessel's firing solution if it has one; otherwise any sub's solution.
 		SubmarineSnapshot attacker = null;
 		for (var snap : snapshots) {
 			if (snap.firingSolution() != null) {
-				attacker = snap;
-				break;
+				if (attacker == null || snap.id() == selectedSubId) {
+					attacker = snap;
+				}
+				if (snap.id() == selectedSubId)
+					break;
 			}
 		}
 		if (attacker == null) {
