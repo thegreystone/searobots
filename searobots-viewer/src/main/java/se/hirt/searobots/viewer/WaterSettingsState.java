@@ -137,10 +137,14 @@ final class WaterSettingsState extends BaseAppState {
 		addSlider(window, "Shininess", 1, 2000, Math.round(waterFilter.getShininess() * 100), 100,
 				v -> waterFilter.setShininess(v / 100f));
 
-		// Caustics
-		window.addChild(new Label("-- Caustics --"));
-		addSlider(window, "Intensity", 0, 100, (int) (waterFilter.getCausticsIntensity() * 100),
+		// Caustics & God Rays
+		window.addChild(new Label("-- Caustics & God Rays --"));
+		addSlider(window, "Caustics", 0, 100, (int) (waterFilter.getCausticsIntensity() * 100),
 				v -> waterFilter.setCausticsIntensity(v / 100f));
+		if (scene != null) {
+			addSlider(window, "God Rays", 0, 200, Math.round(scene.getGodRaysIntensity() * 100),
+					v -> scene.setGodRaysIntensity(v / 100f));
+		}
 
 		// Underwater
 		window.addChild(new Label("-- Underwater --"));
@@ -180,6 +184,9 @@ final class WaterSettingsState extends BaseAppState {
 			System.out.printf("sunScale: %.1f%n", waterFilter.getSunScale());
 			System.out.printf("shininess: %.2f%n", waterFilter.getShininess());
 			System.out.printf("causticsIntensity: %.2f%n", waterFilter.getCausticsIntensity());
+			if (scene != null)
+				System.out.printf("godRaysIntensity: %.2f (enabled=%s)%n", scene.getGodRaysIntensity(),
+						scene.isGodRaysEnabled());
 			System.out.printf("underWaterFogDistance: %.0f%n", waterFilter.getUnderWaterFogDistance());
 			System.out.printf("colorExtinction: (%.0f, %.0f, %.0f)%n", ext.x, ext.y, ext.z);
 		});

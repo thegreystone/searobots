@@ -53,7 +53,6 @@ import com.jme3.math.Vector3f;
 import com.jme3.post.FilterPostProcessor;
 import com.jme3.post.filters.FogFilter;
 import com.jme3.post.filters.FXAAFilter;
-import com.jme3.post.filters.LightScatteringFilter;
 import com.jme3.post.filters.ToneMapFilter;
 import com.jme3.post.ssao.SSAOFilter;
 import com.jme3.renderer.Caps;
@@ -308,9 +307,10 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 	private boolean probeRequested;
 	private FogFilter fogFilter;
 	private AtmosphereWaterFilter waterFilter;
-	private LightScatteringFilter godRaysFilter;
+	private UnderwaterGodRaysFilter godRaysFilter;
 	private FilterPostProcessor fpp;
 	private volatile boolean atmosphereEnabled = true;
+	private volatile boolean godRaysEnabled = true;
 	private volatile boolean debugMode = false;
 
 	// Sun simulation: time of day = config.startTime + elapsed tick time
@@ -846,6 +846,8 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		fpp.addFilter(fogFilter);
 
 		fpp.addFilter(waterFilter);
+		godRaysFilter = new UnderwaterGodRaysFilter();
+		fpp.addFilter(godRaysFilter);
 		// Trails, underwater effects and bubble wakes draw after water and fog, which would otherwise
 		// obscure them using the depth of the sky or seabed behind them.
 		fpp.addFilter(new com.jme3.post.filters.TranslucentBucketFilter());
@@ -1839,6 +1841,8 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		if (cinematicDirector == null)
 			cinematicDirector = new CinematicDirector(() -> latestSnapshots, () -> latestTorpedoSnapshots, subNodes,
 					torpedoNodes, standaloneWorld != null ? standaloneWorld.terrain() : null, cam);
+		if (sun != null)
+			cinematicDirector.setSunDirection(sun.getDirection());
 		return cinematicDirector;
 	}
 
@@ -2189,12 +2193,20 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 	}
 
 	public boolean isGodRaysEnabled() {
-		return godRaysFilter != null && godRaysFilter.isEnabled();
+		return godRaysEnabled;
 	}
 
 	public void setGodRaysEnabled(boolean enabled) {
+		godRaysEnabled = enabled;
+	}
+
+	public float getGodRaysIntensity() {
+		return godRaysFilter != null ? godRaysFilter.getIntensity() : 1f;
+	}
+
+	public void setGodRaysIntensity(float intensity) {
 		if (godRaysFilter != null)
-			godRaysFilter.setEnabled(enabled);
+			godRaysFilter.setIntensity(intensity);
 	}
 
 	public void setSimStateSupplier(
@@ -2250,6 +2262,11 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 
 		TerrainMap terrain = world.terrain();
 		displayedTerrain = terrain;
+		if (godRaysFilter != null) {
+			godRaysFilter.setTerrain(terrain);
+			if (waterFilter != null)
+				waterFilter.syncOcclusion(godRaysFilter);
+		}
 		if (sonarPings != null)
 			sonarPings.clear();
 		terrainQuad = prepared.quad();
@@ -2378,6 +2395,13 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		return 0.65f * Math.min(1f, sunElev * 4f) * depthFade;
 	}
 
+	static boolean godRaysActive(
+		boolean godRaysEnabled, boolean debugMode, boolean atmosphereEnabled, boolean waterVisible, float sunElev,
+		float cameraY, float waterHeight, float maxAmplitude) {
+		return godRaysEnabled && !debugMode && atmosphereEnabled && waterVisible && sunElev > 0.002f
+				&& cameraY <= waterHeight + maxAmplitude;
+	}
+
 	private void updateAtmosphere() {
 		waterFilter.setFogEnabled(atmosphereEnabled);
 		// Sun path: equator at equinox. Sun up from 6:00 to 18:00.
@@ -2405,10 +2429,10 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			var sunDir = new Vector3f(-sunX, -sunY, 0.15f).normalizeLocal();
 			sun.setDirection(sunDir);
 			waterFilter.setLightDirection(sunDir);
-			// Place sun billboard and god rays source in sun's direction
+			if (cinematicDirector != null)
+				cinematicDirector.setSunDirection(sunDir);
+			// Place sun billboard in sun's direction
 			var sunPos = cam.getLocation().add(sunDir.mult(-4000f));
-			if (godRaysFilter != null)
-				godRaysFilter.setLightPosition(sunPos);
 			if (sunBillboard != null)
 				sunBillboard.setLocalTranslation(sunPos.subtract(200, 200, 0));
 		}
@@ -2431,6 +2455,20 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		}
 		waterFilter.setLightColor(sunColor.mult(1.3f));
 
+		boolean directorHidesWater = cameraMode == CameraMode.DIRECTOR && cinematicDirector != null
+				&& cinematicDirector.waterOpacity() < 0.5f;
+		boolean waterVisible = !directorHidesWater && !screenshotTacticalMode;
+		if (godRaysFilter != null) {
+			boolean active = godRaysActive(godRaysEnabled, debugMode, atmosphereEnabled, waterVisible, sunElev, camY,
+					waterFilter.getWaterHeight(), waterFilter.getMaxAmplitude());
+			godRaysFilter.setEnabled(active);
+			if (waterVisible && !debugMode && sunUp) {
+				godRaysFilter.syncWithWater(waterFilter);
+				godRaysFilter.updateHullOccluders(latestSnapshots, subNodes, cam.getLocation());
+				waterFilter.syncOcclusion(godRaysFilter);
+			}
+		}
+
 		if (debugMode) {
 			// Debug mode: no fog, no water effect, full bright flat lighting
 			sun.setColor(ColorRGBA.White.mult(1.5f));
@@ -2441,13 +2479,9 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			viewPort.setBackgroundColor(new ColorRGBA(0.15f, 0.15f, 0.25f, 1f));
 			return;
 		}
-		// Director mode can fade water/fog for overhead shots.
-		// Only touch transparency when actively fading; preserve user's F3 setting otherwise.
 		// Director mode: simply enable/disable water filter for overhead shots.
 		// No transparency manipulation (it causes visual glitches).
-		boolean directorHidesWater = cameraMode == CameraMode.DIRECTOR && cinematicDirector != null
-				&& cinematicDirector.waterOpacity() < 0.5f;
-		waterFilter.setEnabled(!directorHidesWater && !screenshotTacticalMode);
+		waterFilter.setEnabled(waterVisible);
 		if (screenshotTacticalMode)
 			fogFilter.setEnabled(false);
 
@@ -3860,6 +3894,8 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 				cinematicDirector = new CinematicDirector(() -> latestSnapshots, () -> latestTorpedoSnapshots, subNodes,
 						torpedoNodes, standaloneWorld != null ? standaloneWorld.terrain() : null, cam);
 			}
+			if (sun != null)
+				cinematicDirector.setSunDirection(sun.getDirection());
 			int newId = cinematicDirector.update(tpf, outPos, outLookAt);
 			if (newId >= 0 && newId != selectedSubId) {
 				selectedSubId = newId;

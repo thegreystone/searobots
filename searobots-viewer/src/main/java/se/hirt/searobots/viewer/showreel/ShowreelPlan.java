@@ -213,7 +213,7 @@ public final class ShowreelPlan {
 		final MatchIndex index;
 		final int rate;
 		final List<Beat> beats = new ArrayList<>();
-		final double sunEast, sunNorth; // horizontal direction towards the sun
+		final double sunEast, sunNorth, sunElev; // direction & elevation of the sun
 		long cursor; // simulation tick where the next beat starts, at the earliest
 
 		Planner(MatchIndex index, LocalTime timeOfDay) {
@@ -225,6 +225,7 @@ public final class ShowreelPlan {
 			double east = Math.cos(arc), north = 0.15, length = Math.hypot(east, north);
 			sunEast = east / length;
 			sunNorth = north / length;
+			sunElev = hour > 6 && hour < 18 ? Math.sin(arc) : 0;
 		}
 
 		double length() {
@@ -296,7 +297,8 @@ public final class ShowreelPlan {
 			Event firstHit = hits.stream().filter(h -> h.tick() < climaxAt - ticks(14)).findFirst().orElse(null);
 
 			// ── Introductions: each submarine where its scenery is best, before the shooting starts ──
-			var windows = index.scenicWindows(0.55, ticks(4));
+			var windows = new ArrayList<>(index.scenicWindows(0.55, ticks(4)));
+			windows.sort(Comparator.comparingDouble(this::scenicRank).reversed());
 			long introCutoff = firstLaunch - ticks(50);
 			ScenicWindow winA = null, winB = null;
 			for (var w : windows) { // best first
@@ -363,9 +365,10 @@ public final class ShowreelPlan {
 			final long pingFrom = cursor + ticks(40), pingTo = launchShot - ticks(70);
 			final ScenicWindow scenic = mid;
 			var ping = index.events(Kind.PING).stream()
-					.filter(p -> p.tick() >= pingFrom && p.tick() <= pingTo && (scenic == null
-							|| p.tick() < scenic.startTick() - ticks(20) || p.tick() > scenic.endTick() + ticks(20)))
-					.findFirst().orElse(null);
+					.filter(p -> p.tick() >= pingFrom && p.tick() <= pingTo
+							&& (scenic == null || p.tick() < scenic.startTick() - ticks(20)
+									|| p.tick() > scenic.endTick() + ticks(20)))
+					.max(Comparator.comparingDouble(p -> -Math.abs(p.z() + 48.0))).orElse(null);
 			if (ping != null && (mid == null || ping.tick() < mid.startTick())) {
 				sonar(ping, huntCaption);
 				huntCaption = null;
@@ -461,6 +464,14 @@ public final class ShowreelPlan {
 		double[] surfaceAbove(int sub, long tick) {
 			var s = index.sampleAt(sub, tick);
 			return s != null ? new double[] {s.x(), s.y(), 0} : new double[] {0, 0, 0};
+		}
+
+		double scenicRank(ScenicWindow w) {
+			var s = index.sampleAt(w.subId(), w.peakTick());
+			if (s == null || sunElev <= 0.1)
+				return w.peakScore();
+			double photic = Math.max(0, Math.min(1, (s.z() + 210) / 160));
+			return w.peakScore() + 0.12 * photic;
 		}
 
 		/**

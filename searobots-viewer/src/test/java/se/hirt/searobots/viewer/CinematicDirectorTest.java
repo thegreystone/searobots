@@ -287,6 +287,28 @@ class CinematicDirectorTest {
 				}
 	}
 
+	@ParameterizedTest
+	@CsvSource({"1920,960", "1920,1080", "1440,1080", "1080,1920"})
+	void sunlitHeroPassStartsLowLookingUpIntoGodraysWhileKeepingHullInFrame(int width, int height) throws Exception {
+		Scene scene = new Scene(width, height);
+		scene.director.setSunDirection(new Vector3f(0.68f, -0.70f, 0.15f).normalizeLocal());
+		Node sub = scene.subNodes.get(1);
+		for (float depth : new float[] {-55f, -120f}) {
+			for (float heading : new float[] {0f, 1.4f, 3.6f}) {
+				sub.setLocalTranslation(0f, depth, 0f);
+				sub.setLocalRotation(node(new Vector3f(0f, depth, 0f), heading).getLocalRotation());
+				frameCloseShot(scene, CinematicDirector.ShotType.IDLE_HERO, 0f, 1f, scene.submarines());
+				assertTrue(scene.position.y < scene.look.y,
+						"Sunlit hero pass should open from below the bow looking up into the godrays");
+				for (float progress : new float[] {0f, 0.25f, 0.5f, 0.75f, 1f}) {
+					frameCloseShot(scene, CinematicDirector.ShotType.IDLE_HERO, progress, 1f, scene.submarines());
+					assertTrue(hullFits(scene.camera, sub), "Submarine clipped in sunlit IDLE_HERO at depth=" + depth
+							+ ", progress=" + progress + ", viewport=" + width + "x" + height);
+				}
+			}
+		}
+	}
+
 	private static void frameCloseShot(
 		Scene scene, CinematicDirector.ShotType type, float progress, float side, List<SubmarineSnapshot> subjects)
 			throws Exception {

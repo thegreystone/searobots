@@ -1,0 +1,29 @@
+MaterialDef Underwater God Rays Composite {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Int NumSamples
+        Int NumSamplesDepth
+        Texture2D Texture
+        Texture2D DepthTexture
+        Texture2D GodRaysMap -LINEAR
+        Vector2 HalfTexelSize
+        Vector3 CameraPosition
+    }
+
+    Technique {
+        VertexShader   GLSL310 GLSL300 GLSL150 GLSL120 : Common/MatDefs/Post/Post.vert
+        FragmentShader GLSL310 GLSL300 GLSL150 GLSL120 : Shaders/Water/UnderwaterGodRaysComposite.frag
+
+        WorldParameters {
+            ViewProjectionMatrixInverse
+            Resolution
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            RESOLVE_MS : NumSamples
+            RESOLVE_DEPTH_MS : NumSamplesDepth
+        }
+    }
+}

@@ -116,6 +116,7 @@ final class CinematicDirector {
 	private Shot currentShot;
 	private float shotTimer;
 	private float transitionTimer;
+	private float transitionDuration;
 	private boolean transitionFromAbove;
 	private float overviewAge;
 	private float overviewReadableTime;
@@ -200,6 +201,8 @@ final class CinematicDirector {
 	private final Vector3f aerialPath = new Vector3f(); // horizontal unit vector from focus towards backdrop
 	private boolean launchPassed; // the torpedo has glided past the launch camera, which now follows it
 	private float launchFollowTime;
+	private final Vector3f sunDirection = new Vector3f();
+	private boolean hasSunDirection;
 
 	// ── Random for idle variety ──
 
@@ -295,7 +298,7 @@ final class CinematicDirector {
 
 		// Transition blending between shots.
 		if (transitionTimer > 0) {
-			float totalDur = currentShot.transition.duration;
+			float totalDur = transitionDuration > 0f ? transitionDuration : currentShot.transition.duration;
 			float raw = totalDur > 0 ? 1f - transitionTimer / totalDur : 1f;
 			// Quintic smoothstep for smooth ease in/out
 			float t = raw * raw * raw * (raw * (raw * 6f - 15f) + 10f);
@@ -337,8 +340,9 @@ final class CinematicDirector {
 						h00 * fromPos.y + h10 * t0.y + h01 * destY + h11 * t1.y,
 						h00 * fromPos.z + h10 * t0.z + h01 * destZ + h11 * t1.z);
 
-				outLookAt.set(fromLookAt.x + (destLX - fromLookAt.x) * t, fromLookAt.y + (destLY - fromLookAt.y) * t,
-						fromLookAt.z + (destLZ - fromLookAt.z) * t);
+				float lookT = (scripted && transitionFromAbove) ? Math.min(1f, t * 1.45f) : t;
+				outLookAt.set(fromLookAt.x + (destLX - fromLookAt.x) * lookT,
+						fromLookAt.y + (destLY - fromLookAt.y) * lookT, fromLookAt.z + (destLZ - fromLookAt.z) * lookT);
 			}
 
 			// Progressively update the start point toward the blended position.
@@ -425,6 +429,16 @@ final class CinematicDirector {
 	/** Makes the director's choices (which side of a hull to film, say) repeatable. */
 	void reseed(long seed) {
 		rng.setSeed(seed);
+	}
+
+	/**
+	 * Updates the live directional sunlight vector so close underwater passes can favor
+	 * three-quarter cross-backlit framing through volumetric godrays.
+	 */
+	void setSunDirection(Vector3f dir) {
+		hasSunDirection = dir != null && dir.y < -0.02f;
+		if (hasSunDirection)
+			sunDirection.set(dir).normalizeLocal();
 	}
 
 	/**
@@ -762,13 +776,17 @@ final class CinematicDirector {
 		currentShot = shot;
 		shotTimer = 0;
 		transitionTimer = shot.transition.duration;
+		if (scripted && shot.transition == TransitionType.SLOW_DESCENT && fromPos.y > 0f && fromPos.y < 60f)
+			transitionTimer = Math.min(transitionTimer, 2.1f);
+		transitionDuration = transitionTimer;
 		overviewReadableTime = 0;
 		// Save the lead-in before its timers count down, so the beauty pass starts after arrival.
 		closePassDelay = transitionTimer + descentHoldTimer;
 		if (shot.type == ShotType.IDLE_ORBIT || shot.type == ShotType.IDLE_HERO || shot.type == ShotType.IDLE_FLY_BY
 				|| shot.type == ShotType.TORPEDO_TRACK || shot.type == ShotType.TORPEDO_LAUNCH
-				|| shot.type == ShotType.TORPEDO_CHASE || shot.type == ShotType.TORPEDO_POV)
-			closeOrbitSide = rng.nextBoolean() ? 1f : -1f;
+				|| shot.type == ShotType.TORPEDO_CHASE || shot.type == ShotType.TORPEDO_POV
+				|| shot.type == ShotType.SONAR_WIDE)
+			closeOrbitSide = pickOrbitSide(shot.type, shot.subjectId);
 
 		// Compute tangent at transition start. For overhead shots (looking
 		// straight down), use a horizontal tangent so the spline glides
@@ -907,13 +925,13 @@ final class CinematicDirector {
 		float sweep = FastMath.DEG_TO_RAD * (14f - 22f * eased);
 		Vector3f path = new Vector3f(aerialPath.x * FastMath.cos(sweep) - aerialPath.z * FastMath.sin(sweep), 0,
 				aerialPath.x * FastMath.sin(sweep) + aerialPath.z * FastMath.cos(sweep));
-		float behind = 950f - 1000f * eased; // ends 50 m past the focus
-		outPos.set(cueFocus.x - path.x * behind, 320f - 285f * eased, cueFocus.z - path.z * behind);
+		float behind = 950f - 985f * eased; // ends 35 m past the focus
+		outPos.set(cueFocus.x - path.x * behind, 320f - 304f * eased, cueFocus.z - path.z * behind);
 		// Aim at the island's flank, then tip down towards the water ahead
 		float islandAim = Math.max(20f, cueBackdrop.y * 0.35f);
 		Vector3f island = new Vector3f(cueBackdrop.x, islandAim, cueBackdrop.z);
-		Vector3f water = new Vector3f(cueFocus.x + aerialPath.x * Math.min(islandRange * 0.3f, 260f), -40f,
-				cueFocus.z + aerialPath.z * Math.min(islandRange * 0.3f, 260f));
+		Vector3f water = new Vector3f(cueFocus.x + aerialPath.x * Math.min(islandRange * 0.22f, 150f), -35f,
+				cueFocus.z + aerialPath.z * Math.min(islandRange * 0.22f, 150f));
 		float tip = FastMath.clamp((progress - 0.62f) / 0.38f, 0f, 1f);
 		tip = tip * tip * (3f - 2f * tip);
 		outLookAt.set(island).interpolateLocal(water, tip);
@@ -954,10 +972,11 @@ final class CinematicDirector {
 		if (forward.lengthSquared() < 0.01f)
 			forward.set(0, 0, -1);
 		forward.normalizeLocal();
+		float sunlit = sunlitSubmergence(pos, false);
 		outPos.set(pos).addLocal(feature.mult(-95f)).addLocal(forward.mult(55f - 110f * progress));
-		outPos.y += 6f + 10f * progress;
+		outPos.y += FastMath.interpolateLinear(sunlit, 6f, -6f) + 12f * progress;
 		outLookAt.set(pos).addLocal(feature.mult(25f));
-		outLookAt.y += 3f;
+		outLookAt.y += FastMath.interpolateLinear(sunlit, 3f, 5.5f);
 		frameCloseEntity(subs, outPos, outLookAt, currentShot.subjectId);
 	}
 
@@ -981,9 +1000,9 @@ final class CinematicDirector {
 		float angle = FastMath.atan2(side.x, side.z) + (progress - 0.5f) * SONAR_ORBIT * closeOrbitSide;
 		Vector3f pos = node.getLocalTranslation();
 		float tilt = sonarSurfaceTilt(-pos.y);
-		// From shallow water: from 22 degrees above, looking down across the hull, to 4 below, looking up
-		float shallowElevation = FastMath.interpolateLinear(progress, 22f, -4f);
-		float shallowLook = FastMath.interpolateLinear(progress, -15f, 22f);
+		// From shallow water: from 20 degrees above, looking down across the hull, to 8 below, looking up
+		float shallowElevation = FastMath.interpolateLinear(progress, 20f, -8f);
+		float shallowLook = FastMath.interpolateLinear(progress, -14f, 28f);
 		float elevation = FastMath.DEG_TO_RAD * FastMath.interpolateLinear(tilt, 26f, shallowElevation);
 		float distance = FastMath.interpolateLinear(tilt, 150f, 190f);
 		outLookAt.set(pos.x, pos.y + FastMath.interpolateLinear(tilt, -25f, shallowLook), pos.z);
@@ -1279,7 +1298,10 @@ final class CinematicDirector {
 		float eased = progress * progress * (3f - 2f * progress);
 		// 90 degrees is the beam, 180 dead ahead: from where it passed, round past the nose
 		float around = FastMath.DEG_TO_RAD * (90f + 105f * eased);
-		float elevation = FastMath.DEG_TO_RAD * (5f + 13f * FastMath.sin(FastMath.PI * progress));
+		float sunlitTorp = FastMath.clamp((weaponPos.y + 245f) / 110f, 0f, 1f);
+		float baseElev = FastMath.interpolateLinear(sunlitTorp, 5f + 13f * FastMath.sin(FastMath.PI * progress),
+				-6f + 13f * eased);
+		float elevation = FastMath.DEG_TO_RAD * baseElev;
 		float distance = 9f - 1.5f * FastMath.sin(FastMath.PI * progress);
 		Vector3f orbit = ahead.mult(-FastMath.cos(around)).addLocal(beam.mult(FastMath.sin(around)))
 				.multLocal(distance * FastMath.cos(elevation));
@@ -1414,15 +1436,21 @@ final class CinematicDirector {
 		}
 		float progress = passProgress();
 		float eased = progress * progress * (3f - 2f * progress);
-		float scale = subs.stream().anyMatch(s -> s.id() == currentShot.subjectId && s.surfaceLocked()) ? 2f : 1f;
+		boolean surfaceShip = subs.stream().anyMatch(s -> s.id() == currentShot.subjectId && s.surfaceLocked());
+		float scale = surfaceShip ? 2f : 1f;
+		Vector3f pos = node.getLocalTranslation();
+		float sunlit = sunlitSubmergence(pos, surfaceShip);
 		Vector3f forward = node.getLocalRotation().mult(new Vector3f(0, -1, 0));
 		Vector3f side = node.getLocalRotation().mult(Vector3f.UNIT_X).multLocal(closeOrbitSide);
-		outLookAt.set(node.getLocalTranslation()).addLocal(forward.mult(6f));
-		outLookAt.y += 2f;
-		// Sweep from the low bow quarter towards the beam, with a small crane rise.
-		outPos.set(node.getLocalTranslation()).addLocal(forward.mult((70f - 95f * eased) * scale))
+		outLookAt.set(pos).addLocal(forward.mult(6f));
+		outLookAt.y += FastMath.interpolateLinear(sunlit, 2f, 6.5f - 4.0f * eased);
+		// In sunlit water, start low off the bow quarter looking up through the godrays across the
+		// sail, then crane gracefully up past the beam to reveal focused caustics along the deck.
+		float startY = FastMath.interpolateLinear(sunlit, 6f, -13f);
+		float endY = FastMath.interpolateLinear(sunlit, 24f, 8f);
+		outPos.set(pos).addLocal(forward.mult((70f - 95f * eased) * scale))
 				.addLocal(side.mult((64f - 12f * FastMath.sin(FastMath.PI * progress)) * scale));
-		outPos.y += (6f + 18f * eased) * scale;
+		outPos.y += FastMath.interpolateLinear(eased, startY, endY) * scale;
 		frameCloseEntity(subs, outPos, outLookAt, currentShot.subjectId);
 	}
 
@@ -1467,6 +1495,68 @@ final class CinematicDirector {
 	}
 
 	// ── Helpers ──
+
+	private float sunlitSubmergence(Vector3f pos, boolean surfaceShip) {
+		if (surfaceShip)
+			return 0f;
+		float sunlit = FastMath.clamp((pos.y + 245f) / 115f, 0f, 1f) * FastMath.clamp((-pos.y - 14f) / 16f, 0f, 1f);
+		if (sunlit > 0f && terrain != null) {
+			float floor = (float) terrain.elevationAt(pos.x, -pos.z);
+			sunlit *= FastMath.clamp((pos.y - floor - 18f) / 16f, 0f, 1f);
+		}
+		return sunlit;
+	}
+
+	private float pickOrbitSide(ShotType type, int subjectId) {
+		boolean randomChoice = rng.nextBoolean();
+		if (!hasSunDirection)
+			return randomChoice ? 1f : -1f;
+		Node node = findEntityNode(subjectId);
+		if (node == null || node.getLocalTranslation().y < -255f)
+			return randomChoice ? 1f : -1f;
+		Vector3f towardSunXZ = new Vector3f(-sunDirection.x, 0f, -sunDirection.z);
+		if (towardSunXZ.lengthSquared() < 1e-4f)
+			return randomChoice ? 1f : -1f;
+		towardSunXZ.normalizeLocal();
+
+		Vector3f pos = node.getLocalTranslation();
+		Vector3f right = node.getLocalRotation().mult(Vector3f.UNIT_X).setY(0f);
+		Vector3f forward = node.getLocalRotation().mult(new Vector3f(0f, -1f, 0f)).setY(0f);
+		if (right.lengthSquared() < 1e-4f)
+			right.set(1f, 0f, 0f);
+		else
+			right.normalizeLocal();
+		if (forward.lengthSquared() < 1e-4f)
+			forward.set(0f, 0f, -1f);
+		else
+			forward.normalizeLocal();
+
+		float scorePos = scoreCameraSide(type, pos, forward, right, 1f, towardSunXZ);
+		float scoreNeg = scoreCameraSide(type, pos, forward, right, -1f, towardSunXZ);
+		if (Math.abs(scorePos - scoreNeg) < 0.08f)
+			return randomChoice ? 1f : -1f;
+		return scorePos >= scoreNeg ? 1f : -1f;
+	}
+
+	private float scoreCameraSide(
+		ShotType type, Vector3f pos, Vector3f forward, Vector3f right, float sideSign, Vector3f towardSunXZ) {
+		Vector3f camOffset = new Vector3f(right).multLocal(sideSign);
+		if (type == ShotType.IDLE_HERO || type == ShotType.TORPEDO_LAUNCH)
+			camOffset.multLocal(0.68f).addLocal(forward.mult(0.73f));
+		if (camOffset.lengthSquared() > 1e-4f)
+			camOffset.normalizeLocal();
+		// View ray from camera across the hull: favor ~55 deg three-quarter cross-backlighting.
+		Vector3f viewXZ = camOffset.negate();
+		float score = -Math.abs(viewXZ.dot(towardSunXZ) - 0.55f);
+		if (terrain != null) {
+			float camX = pos.x + camOffset.x * 75f;
+			float camZ = pos.z + camOffset.z * 75f;
+			float floor = (float) terrain.elevationAt(camX, -camZ);
+			if (pos.y < floor + 14f)
+				score -= 2.5f;
+		}
+		return score;
+	}
 
 	private void pickFlyByStation(int entityId) {
 		Node node = findEntityNode(entityId);

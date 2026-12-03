@@ -42,10 +42,17 @@ remains visible at every camera height.
 
 ## Atmosphere and visibility
 
-Atmosphere is enabled by default, with water transparency 0.10 and
-underwater fog distance 700 to retain depth cues while keeping nearby hull markings clear.
-F3's Atmosphere toggle disables air and underwater fog, daylight shading, local sun shadows, and nearby
-ambient occlusion; the water and clouded HDR sky remain visible in either mode.
+Atmosphere is enabled by default, with water transparency 0.16,
+underwater fog distance 376, and volumetric underwater godrays enabled to retain depth cues while
+keeping nearby hull markings clear. Underwater godrays and surface caustics (both underwater and
+across shallow seabeds viewed from above) share the same 3-band optical wave-lens map and Snell
+refraction geometry, shifting from crisp surface cusps through cyan wind-wave curtains to deep
+cobalt swells before fading out in the abyss or at night. Looking up from underwater renders
+domain-warped wave normals, Snell's window sky refraction, and critical-angle total internal
+reflection; islands, steep ridges, and nearby submarine or surface-ship hulls occlude both the
+volumetric shafts and surface caustics. F3 adjusts God Rays intensity alongside Caustics; F3's
+Atmosphere toggle disables air and underwater fog, godrays, daylight shading, local sun shadows,
+and nearby ambient occlusion, while the water and clouded HDR sky remain visible in either mode.
 
 
 ## Sonar and underwater effects

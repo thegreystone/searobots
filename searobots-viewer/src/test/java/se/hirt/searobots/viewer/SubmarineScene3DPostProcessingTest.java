@@ -91,6 +91,20 @@ class SubmarineScene3DPostProcessingTest {
 		assertEquals(0f, SubmarineScene3D.sunShadowIntensity(false, true, 0f, 10f), 1e-6f);
 	}
 
+	@Test
+	void activatesGodRaysOnlyUnderwaterInDaylightWithAtmosphereAndWaterVisible() {
+		assertTrue(SubmarineScene3D.godRaysActive(true, false, true, true, 0.8f, -20f, 0f, 0.45f));
+		assertTrue(SubmarineScene3D.godRaysActive(true, false, true, true, 0.8f, 0.3f, 0f, 0.45f));
+		// Above the wave crests: zero GPU work.
+		assertFalse(SubmarineScene3D.godRaysActive(true, false, true, true, 0.8f, 2.0f, 0f, 0.45f));
+		// Night, disabled toggle, debug mode, atmosphere off, or tactical overhead water-hidden mode.
+		assertFalse(SubmarineScene3D.godRaysActive(true, false, true, true, 0f, -20f, 0f, 0.45f));
+		assertFalse(SubmarineScene3D.godRaysActive(false, false, true, true, 0.8f, -20f, 0f, 0.45f));
+		assertFalse(SubmarineScene3D.godRaysActive(true, true, true, true, 0.8f, -20f, 0f, 0.45f));
+		assertFalse(SubmarineScene3D.godRaysActive(true, false, false, true, 0.8f, -20f, 0f, 0.45f));
+		assertFalse(SubmarineScene3D.godRaysActive(true, false, true, false, 0.8f, -20f, 0f, 0.45f));
+	}
+
 	private static void assertInitializesAndResizes(EnumSet<Caps> caps, int requestedSamples, int expectedSamples) {
 		NullRenderer renderer = new NullRenderer();
 		renderer.getCaps().clear();
@@ -99,6 +113,7 @@ class SubmarineScene3DPostProcessingTest {
 		DesktopAssetManager assets = new DesktopAssetManager(JmeSystem.getPlatformAssetConfigURL());
 		FilterPostProcessor processor = SubmarineScene3D.createFilterPostProcessor(assets, renderer, requestedSamples);
 		processor.addFilter(new FogFilter());
+		processor.addFilter(new UnderwaterGodRaysFilter());
 		processor.addFilter(new TranslucentBucketFilter());
 		ViewPort viewPort = new ViewPort("post-processing regression", new Camera(640, 480));
 		RenderManager renderManager = new RenderManager(renderer);

@@ -1,0 +1,52 @@
+MaterialDef Underwater God Rays {
+
+    MaterialParameters {
+        Int BoundDrawBuffer
+        Int NumSamples
+        Int NumSamplesDepth
+        Texture2D Texture
+        Texture2D DepthTexture
+        Texture2D WaveLensMap -LINEAR
+        Texture2D HeightMap -LINEAR
+        Texture2D TerrainHeightMap -LINEAR
+
+        Vector4 TerrainBounds
+        Vector3 CameraPosition
+        Float Time
+        Float WaterHeight
+        Float MaxAmplitude
+        Float WaveScale
+        Vector2 WindDirection
+        Vector3 LightDir
+        Color LightColor
+        Color WaterColor
+        Color DeepWaterColor
+        Vector3 ColorExtinction
+        Float WaterTransparency
+        Float UnderWaterFogDistance
+        Float Intensity
+
+        Int HullCount
+        Vector4Array HullCenters
+        Vector4Array HullAxes
+    }
+
+    Technique {
+        VertexShader   GLSL310 GLSL300 GLSL150 GLSL120 : Common/MatDefs/Post/Post.vert
+        FragmentShader GLSL310 GLSL300 GLSL150 GLSL120 : Shaders/Water/UnderwaterGodRays.frag
+
+        WorldParameters {
+            ViewProjectionMatrixInverse
+            Resolution
+            ResolutionInverse
+        }
+
+        Defines {
+            BOUND_DRAW_BUFFER : BoundDrawBuffer
+            RESOLVE_MS : NumSamples
+            RESOLVE_DEPTH_MS : NumSamplesDepth
+            HAS_TERRAIN_MAP : TerrainHeightMap
+            HAS_HULL_OCCLUDERS : HullCenters
+        }
+    }
+}
