@@ -1,0 +1,2924 @@
+{
+  "reflection": [
+    {
+      "type": "com.jme3.app.state.AppState[]"
+    },
+    {
+      "type": "com.jme3.app.state.ConstantVerifierState$Checker[]"
+    },
+    {
+      "type": "com.jme3.asset.CloneableAssetProcessor",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.asset.cache.SimpleAssetCache",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.asset.cache.WeakRefCloneAssetCache",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.asset.plugins.ClasspathLocator",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.audio.lwjgl.LwjglAL",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.audio.lwjgl.LwjglALC",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.audio.lwjgl.LwjglEFX",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.audio.plugins.OGGLoader"
+    },
+    {
+      "type": "com.jme3.audio.plugins.WAVLoader"
+    },
+    {
+      "type": "com.jme3.bounding.BoundingBox"
+    },
+    {
+      "type": "com.jme3.bounding.BoundingVolume",
+      "methods": [
+        {
+          "name": "clone",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.bullet.util.NativeMeshUtil"
+    },
+    {
+      "type": "com.jme3.cursors.plugins.CursorLoader"
+    },
+    {
+      "type": "com.jme3.export.binary.BinaryLoader"
+    },
+    {
+      "type": "com.jme3.font.plugins.BitmapFontLoader",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.input.RawInputListener[]"
+    },
+    {
+      "type": "com.jme3.light.Light[]"
+    },
+    {
+      "type": "com.jme3.material.MatParamOverride[]"
+    },
+    {
+      "type": "com.jme3.material.Material",
+      "methods": [
+        {
+          "name": "clone",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.material.TechniqueDef",
+      "methods": [
+        {
+          "name": "clone",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.material.logic.DefaultTechniqueDefLogic",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "com.jme3.material.TechniqueDef"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.material.logic.MultiPassLightingLogic",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "com.jme3.material.TechniqueDef"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.material.logic.SinglePassAndImageBasedLightingLogic",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "com.jme3.material.TechniqueDef"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.material.logic.SinglePassLightingLogic",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "com.jme3.material.TechniqueDef"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.material.plugins.J3MLoader",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.material.plugins.ShaderNodeDefinitionLoader"
+    },
+    {
+      "type": "com.jme3.math.ColorRGBA",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        },
+        {
+          "name": "clone",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.math.Matrix4f",
+      "methods": [
+        {
+          "name": "clone",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.math.Transform",
+      "methods": [
+        {
+          "name": "clone",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.math.Vector4f",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.post.Filter[]"
+    },
+    {
+      "type": "com.jme3.post.SceneProcessor[]"
+    },
+    {
+      "type": "com.jme3.scene.Node"
+    },
+    {
+      "type": "com.jme3.scene.Spatial"
+    },
+    {
+      "type": "com.jme3.scene.Spatial[]"
+    },
+    {
+      "type": "com.jme3.scene.VertexBuffer",
+      "methods": [
+        {
+          "name": "clone",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.scene.VertexBuffer[]"
+    },
+    {
+      "type": "com.jme3.scene.control.Control[]"
+    },
+    {
+      "type": "com.jme3.scene.plugins.MTLLoader",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.scene.plugins.OBJLoader",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.scene.plugins.fbx.FbxLoader"
+    },
+    {
+      "type": "com.jme3.scene.plugins.gltf.BinLoader"
+    },
+    {
+      "type": "com.jme3.scene.plugins.gltf.GlbLoader"
+    },
+    {
+      "type": "com.jme3.scene.plugins.gltf.GltfLoader"
+    },
+    {
+      "type": "com.jme3.scene.plugins.ogre.MaterialLoader"
+    },
+    {
+      "type": "com.jme3.scene.plugins.ogre.MeshLoader"
+    },
+    {
+      "type": "com.jme3.scene.plugins.ogre.SceneLoader"
+    },
+    {
+      "type": "com.jme3.scene.plugins.ogre.SkeletonLoader"
+    },
+    {
+      "type": "com.jme3.shader.plugins.GLSLLoader",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.system.JmeDesktopSystem",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.system.lwjgl.LwjglDisplay",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.texture.TextureProcessor",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.texture.plugins.AWTLoader",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.texture.plugins.DDSLoader",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.texture.plugins.HDRLoader",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.texture.plugins.PFMLoader",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.texture.plugins.TGALoader",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.util.IntMap$Entry[]"
+    },
+    {
+      "type": "com.jme3.util.LWJGLBufferAllocator$ConcurrentLWJGLBufferAllocator",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.util.SafeArrayList",
+      "methods": [
+        {
+          "name": "clone",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.jme3.util.res.DefaultResourceLoader",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.simsilica.lemur.Button",
+      "methods": [
+        {
+          "name": "initializeDefaultStyles",
+          "parameterTypes": [
+            "com.simsilica.lemur.style.Attributes"
+          ]
+        },
+        {
+          "name": "setColor",
+          "parameterTypes": [
+            "com.jme3.math.ColorRGBA"
+          ]
+        },
+        {
+          "name": "setFocusColor",
+          "parameterTypes": [
+            "com.jme3.math.ColorRGBA"
+          ]
+        },
+        {
+          "name": "setHighlightColor",
+          "parameterTypes": [
+            "com.jme3.math.ColorRGBA"
+          ]
+        },
+        {
+          "name": "setShadowColor",
+          "parameterTypes": [
+            "com.jme3.math.ColorRGBA"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "com.simsilica.lemur.Container",
+      "methods": [
+        {
+          "name": "initializeDefaultStyles",
+          "parameterTypes": [
+            "com.simsilica.lemur.style.Attributes"
+          ]
+        },
+        {
+          "name": "setLayout",
+          "parameterTypes": [
+            "com.simsilica.lemur.core.GuiLayout"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "com.simsilica.lemur.Label",
+      "methods": [
+        {
+          "name": "initializeDefaultStyles",
+          "parameterTypes": [
+            "com.simsilica.lemur.style.Attributes"
+          ]
+        },
+        {
+          "name": "setColor",
+          "parameterTypes": [
+            "com.jme3.math.ColorRGBA"
+          ]
+        },
+        {
+          "name": "setText",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "com.simsilica.lemur.Panel",
+      "methods": [
+        {
+          "name": "initializeDefaultStyles",
+          "parameterTypes": [
+            "com.simsilica.lemur.style.Attributes"
+          ]
+        },
+        {
+          "name": "setBackground",
+          "parameterTypes": [
+            "com.simsilica.lemur.core.GuiComponent"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "com.simsilica.lemur.Slider",
+      "methods": [
+        {
+          "name": "initializeDefaultStyles",
+          "parameterTypes": [
+            "com.simsilica.lemur.style.Styles",
+            "com.simsilica.lemur.style.Attributes"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "com.simsilica.lemur.TextField",
+      "methods": [
+        {
+          "name": "initializeDefaultStyles",
+          "parameterTypes": [
+            "com.simsilica.lemur.style.Attributes"
+          ]
+        },
+        {
+          "name": "setColor",
+          "parameterTypes": [
+            "com.jme3.math.ColorRGBA"
+          ]
+        },
+        {
+          "name": "setFont",
+          "parameterTypes": [
+            "com.jme3.font.BitmapFont"
+          ]
+        },
+        {
+          "name": "setSingleLine",
+          "parameterTypes": [
+            "boolean"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "com.simsilica.lemur.core.GuiComponent[]"
+    },
+    {
+      "type": "com.simsilica.lemur.core.GuiControlListener[]"
+    },
+    {
+      "type": "com.simsilica.lemur.core.GuiUpdateListener[]"
+    },
+    {
+      "type": "com.simsilica.lemur.event.PickEventSession$RootEntry[]"
+    },
+    {
+      "type": "com.sun.imageio.plugins.jpeg.JPEGImageReader",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "acceptPixels",
+          "parameterTypes": [
+            "int",
+            "boolean"
+          ]
+        },
+        {
+          "name": "passComplete",
+          "parameterTypes": []
+        },
+        {
+          "name": "passStarted",
+          "parameterTypes": [
+            "int"
+          ]
+        },
+        {
+          "name": "pushBack",
+          "parameterTypes": [
+            "int"
+          ]
+        },
+        {
+          "name": "readInputData",
+          "parameterTypes": [
+            "byte[]",
+            "int",
+            "int"
+          ]
+        },
+        {
+          "name": "setImageData",
+          "parameterTypes": [
+            "int",
+            "int",
+            "int",
+            "int",
+            "int",
+            "byte[]"
+          ]
+        },
+        {
+          "name": "skipInputBytes",
+          "parameterTypes": [
+            "long"
+          ]
+        },
+        {
+          "name": "skipPastImage",
+          "parameterTypes": [
+            "int"
+          ]
+        },
+        {
+          "name": "warningOccurred",
+          "parameterTypes": [
+            "int"
+          ]
+        },
+        {
+          "name": "warningWithMessage",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "float[]"
+    },
+    {
+      "type": "java.awt.AlphaComposite",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "extraAlpha"
+        },
+        {
+          "name": "rule"
+        }
+      ]
+    },
+    {
+      "type": "java.awt.Color",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "getRGB",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "java.awt.Component",
+      "jniAccessible": true
+    },
+    {
+      "type": "java.awt.Font",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "name"
+        },
+        {
+          "name": "pData"
+        },
+        {
+          "name": "size"
+        },
+        {
+          "name": "style"
+        }
+      ],
+      "methods": [
+        {
+          "name": "getFont",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "getFontPeer",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "java.awt.Insets",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "int",
+            "int",
+            "int",
+            "int"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "java.awt.Toolkit",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "getDefaultToolkit",
+          "parameterTypes": []
+        },
+        {
+          "name": "getFontMetrics",
+          "parameterTypes": [
+            "java.awt.Font"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "java.awt.desktop.UserSessionEvent$Reason",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "CONSOLE"
+        },
+        {
+          "name": "LOCK"
+        },
+        {
+          "name": "REMOTE"
+        },
+        {
+          "name": "UNSPECIFIED"
+        }
+      ]
+    },
+    {
+      "type": "java.awt.geom.AffineTransform",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "m00"
+        },
+        {
+          "name": "m01"
+        },
+        {
+          "name": "m02"
+        },
+        {
+          "name": "m10"
+        },
+        {
+          "name": "m11"
+        },
+        {
+          "name": "m12"
+        }
+      ]
+    },
+    {
+      "type": "java.awt.geom.GeneralPath",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        },
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "int",
+            "byte[]",
+            "int",
+            "float[]",
+            "int"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "java.awt.geom.Path2D",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "numTypes"
+        },
+        {
+          "name": "pointTypes"
+        },
+        {
+          "name": "windingRule"
+        }
+      ]
+    },
+    {
+      "type": "java.awt.geom.Path2D$Float",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "floatCoords"
+        }
+      ]
+    },
+    {
+      "type": "java.awt.geom.Point2D$Float",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "x"
+        },
+        {
+          "name": "y"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "float",
+            "float"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "java.awt.geom.Rectangle2D$Float",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "height"
+        },
+        {
+          "name": "width"
+        },
+        {
+          "name": "x"
+        },
+        {
+          "name": "y"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        },
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "float",
+            "float",
+            "float",
+            "float"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "java.awt.image.BufferedImage",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "colorModel"
+        },
+        {
+          "name": "imageType"
+        },
+        {
+          "name": "raster"
+        }
+      ],
+      "methods": [
+        {
+          "name": "getRGB",
+          "parameterTypes": [
+            "int",
+            "int",
+            "int",
+            "int",
+            "int[]",
+            "int",
+            "int"
+          ]
+        },
+        {
+          "name": "setRGB",
+          "parameterTypes": [
+            "int",
+            "int",
+            "int",
+            "int",
+            "int[]",
+            "int",
+            "int"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "java.awt.image.ColorModel",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "colorSpace"
+        },
+        {
+          "name": "colorSpaceType"
+        },
+        {
+          "name": "isAlphaPremultiplied"
+        },
+        {
+          "name": "is_sRGB"
+        },
+        {
+          "name": "nBits"
+        },
+        {
+          "name": "numComponents"
+        },
+        {
+          "name": "supportsAlpha"
+        },
+        {
+          "name": "transparency"
+        }
+      ],
+      "methods": [
+        {
+          "name": "getRGBdefault",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "java.awt.image.IndexColorModel",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "allgrayopaque"
+        },
+        {
+          "name": "colorData"
+        },
+        {
+          "name": "map_size"
+        },
+        {
+          "name": "rgb"
+        },
+        {
+          "name": "transparent_index"
+        }
+      ]
+    },
+    {
+      "type": "java.awt.image.Raster",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "dataBuffer"
+        },
+        {
+          "name": "height"
+        },
+        {
+          "name": "minX"
+        },
+        {
+          "name": "minY"
+        },
+        {
+          "name": "numBands"
+        },
+        {
+          "name": "numDataElements"
+        },
+        {
+          "name": "sampleModel"
+        },
+        {
+          "name": "sampleModelTranslateX"
+        },
+        {
+          "name": "sampleModelTranslateY"
+        },
+        {
+          "name": "width"
+        }
+      ]
+    },
+    {
+      "type": "java.awt.image.SampleModel",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "height"
+        },
+        {
+          "name": "width"
+        }
+      ],
+      "methods": [
+        {
+          "name": "getPixels",
+          "parameterTypes": [
+            "int",
+            "int",
+            "int",
+            "int",
+            "int[]",
+            "java.awt.image.DataBuffer"
+          ]
+        },
+        {
+          "name": "setPixels",
+          "parameterTypes": [
+            "int",
+            "int",
+            "int",
+            "int",
+            "int[]",
+            "java.awt.image.DataBuffer"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "java.awt.image.SinglePixelPackedSampleModel",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "bitMasks"
+        },
+        {
+          "name": "bitOffsets"
+        },
+        {
+          "name": "bitSizes"
+        },
+        {
+          "name": "maxBitSize"
+        }
+      ]
+    },
+    {
+      "type": "java.lang.Boolean",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "getBoolean",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "java.lang.Throwable"
+    },
+    {
+      "type": "java.nio.Buffer",
+      "fields": [
+        {
+          "name": "address"
+        },
+        {
+          "name": "capacity"
+        },
+        {
+          "name": "limit"
+        },
+        {
+          "name": "mark"
+        },
+        {
+          "name": "position"
+        }
+      ]
+    },
+    {
+      "type": "java.nio.ByteBuffer",
+      "fields": [
+        {
+          "name": "offset"
+        }
+      ]
+    },
+    {
+      "type": "java.nio.DirectByteBuffer",
+      "unsafeAllocated": true,
+      "fields": [
+        {
+          "name": "att"
+        }
+      ]
+    },
+    {
+      "type": "java.nio.DirectCharBufferU",
+      "unsafeAllocated": true,
+      "fields": [
+        {
+          "name": "att"
+        }
+      ]
+    },
+    {
+      "type": "java.nio.DirectDoubleBufferU",
+      "unsafeAllocated": true,
+      "fields": [
+        {
+          "name": "att"
+        }
+      ]
+    },
+    {
+      "type": "java.nio.DirectFloatBufferU",
+      "unsafeAllocated": true,
+      "fields": [
+        {
+          "name": "att"
+        }
+      ]
+    },
+    {
+      "type": "java.nio.DirectIntBufferU",
+      "unsafeAllocated": true,
+      "fields": [
+        {
+          "name": "att"
+        }
+      ]
+    },
+    {
+      "type": "java.nio.DirectLongBufferU",
+      "unsafeAllocated": true,
+      "fields": [
+        {
+          "name": "att"
+        }
+      ]
+    },
+    {
+      "type": "java.nio.DirectShortBufferU",
+      "unsafeAllocated": true,
+      "fields": [
+        {
+          "name": "att"
+        }
+      ]
+    },
+    {
+      "type": "java.nio.MappedByteBuffer"
+    },
+    {
+      "type": "javax.imageio.plugins.jpeg.JPEGHuffmanTable",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "lengths"
+        },
+        {
+          "name": "values"
+        }
+      ]
+    },
+    {
+      "type": "javax.imageio.plugins.jpeg.JPEGQTable",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "qTable"
+        }
+      ]
+    },
+    {
+      "type": "javax.imageio.spi.ImageReaderSpi"
+    },
+    {
+      "type": "javax.imageio.spi.ImageReaderWriterSpi",
+      "methods": [
+        {
+          "name": "getFileSuffixes",
+          "parameterTypes": []
+        },
+        {
+          "name": "getFormatNames",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "javax.imageio.spi.ImageWriterSpi"
+    },
+    {
+      "type": "org.lwjgl.system.CallbackI",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "callback",
+          "parameterTypes": [
+            "long",
+            "long"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "org.lwjgl.system.jemalloc.JEmallocAllocator",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "sun.awt.SunHints",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "INTVAL_STROKE_PURE"
+        }
+      ]
+    },
+    {
+      "type": "sun.awt.Win32GraphicsEnvironment",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "dwmCompositionChanged",
+          "parameterTypes": [
+            "boolean"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.awt.image.BufImgSurfaceData$ICMColorData",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "pData"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "long"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.awt.image.ByteComponentRaster",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "data"
+        },
+        {
+          "name": "dataOffsets"
+        },
+        {
+          "name": "pixelStride"
+        },
+        {
+          "name": "scanlineStride"
+        },
+        {
+          "name": "type"
+        }
+      ]
+    },
+    {
+      "type": "sun.awt.image.IntegerComponentRaster",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "data"
+        },
+        {
+          "name": "dataOffsets"
+        },
+        {
+          "name": "pixelStride"
+        },
+        {
+          "name": "scanlineStride"
+        },
+        {
+          "name": "type"
+        }
+      ]
+    },
+    {
+      "type": "sun.awt.image.ShortComponentRaster",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "data"
+        },
+        {
+          "name": "dataOffsets"
+        },
+        {
+          "name": "pixelStride"
+        },
+        {
+          "name": "scanlineStride"
+        },
+        {
+          "name": "type"
+        }
+      ]
+    },
+    {
+      "type": "sun.awt.image.SunVolatileImage",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "volSurfaceManager"
+        }
+      ]
+    },
+    {
+      "type": "sun.awt.image.VolatileSurfaceManager",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "sdCurrent"
+        }
+      ]
+    },
+    {
+      "type": "sun.awt.windows.WDesktopPeer",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "systemSleepCallback",
+          "parameterTypes": [
+            "boolean"
+          ]
+        },
+        {
+          "name": "userSessionCallback",
+          "parameterTypes": [
+            "boolean",
+            "java.awt.desktop.UserSessionEvent$Reason"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.awt.windows.WToolkit",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "displayChanged",
+          "parameterTypes": []
+        },
+        {
+          "name": "windowsSettingChange",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "sun.font.CharToGlyphMapper",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "charToGlyph",
+          "parameterTypes": [
+            "int"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.font.Font2D",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "canDisplay",
+          "parameterTypes": [
+            "char"
+          ]
+        },
+        {
+          "name": "charToGlyphRaw",
+          "parameterTypes": [
+            "int"
+          ]
+        },
+        {
+          "name": "charToVariationGlyphRaw",
+          "parameterTypes": [
+            "int",
+            "int"
+          ]
+        },
+        {
+          "name": "getMapper",
+          "parameterTypes": []
+        },
+        {
+          "name": "getTableBytes",
+          "parameterTypes": [
+            "int"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.font.FontStrike",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "getGlyphMetrics",
+          "parameterTypes": [
+            "int"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.font.FontUtilities",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "debugFonts",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "sun.font.FreetypeFontScaler",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "invalidateScaler",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "sun.font.GlyphList",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "gposx"
+        },
+        {
+          "name": "gposy"
+        },
+        {
+          "name": "images"
+        },
+        {
+          "name": "lcdRGBOrder"
+        },
+        {
+          "name": "lcdSubPixPos"
+        },
+        {
+          "name": "len"
+        },
+        {
+          "name": "positions"
+        },
+        {
+          "name": "usePositions"
+        }
+      ]
+    },
+    {
+      "type": "sun.font.HBShaper",
+      "methods": [
+        {
+          "name": "getFontTableData",
+          "parameterTypes": [
+            "sun.font.Font2D",
+            "int",
+            "java.lang.foreign.MemorySegment"
+          ]
+        },
+        {
+          "name": "get_glyph_contour_point",
+          "parameterTypes": [
+            "java.lang.foreign.MemorySegment",
+            "java.lang.foreign.MemorySegment",
+            "int",
+            "int",
+            "java.lang.foreign.MemorySegment",
+            "java.lang.foreign.MemorySegment",
+            "java.lang.foreign.MemorySegment"
+          ]
+        },
+        {
+          "name": "get_glyph_h_advance",
+          "parameterTypes": [
+            "java.lang.foreign.MemorySegment",
+            "java.lang.foreign.MemorySegment",
+            "int",
+            "java.lang.foreign.MemorySegment"
+          ]
+        },
+        {
+          "name": "get_glyph_v_advance",
+          "parameterTypes": [
+            "java.lang.foreign.MemorySegment",
+            "java.lang.foreign.MemorySegment",
+            "int",
+            "java.lang.foreign.MemorySegment"
+          ]
+        },
+        {
+          "name": "get_nominal_glyph",
+          "parameterTypes": [
+            "java.lang.foreign.MemorySegment",
+            "java.lang.foreign.MemorySegment",
+            "int",
+            "java.lang.foreign.MemorySegment",
+            "java.lang.foreign.MemorySegment"
+          ]
+        },
+        {
+          "name": "get_variation_glyph",
+          "parameterTypes": [
+            "java.lang.foreign.MemorySegment",
+            "java.lang.foreign.MemorySegment",
+            "int",
+            "int",
+            "java.lang.foreign.MemorySegment",
+            "java.lang.foreign.MemorySegment"
+          ]
+        },
+        {
+          "name": "store_layout_results",
+          "parameterTypes": [
+            "int",
+            "int",
+            "int",
+            "float",
+            "float",
+            "float",
+            "int",
+            "int",
+            "java.lang.foreign.MemorySegment",
+            "java.lang.foreign.MemorySegment"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.font.PhysicalStrike",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "pScalerContext"
+        }
+      ],
+      "methods": [
+        {
+          "name": "adjustPoint",
+          "parameterTypes": [
+            "java.awt.geom.Point2D$Float"
+          ]
+        },
+        {
+          "name": "getGlyphPoint",
+          "parameterTypes": [
+            "int",
+            "int"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.font.StrikeMetrics",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "float",
+            "float",
+            "float",
+            "float",
+            "float",
+            "float",
+            "float",
+            "float",
+            "float",
+            "float"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.font.TrueTypeFont",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "readBlock",
+          "parameterTypes": [
+            "java.nio.ByteBuffer",
+            "int",
+            "int"
+          ]
+        },
+        {
+          "name": "readBytes",
+          "parameterTypes": [
+            "int",
+            "int"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.font.Type1Font",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "readFile",
+          "parameterTypes": [
+            "java.nio.ByteBuffer"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.java2d.Disposer",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "addRecord",
+          "parameterTypes": [
+            "java.lang.Object",
+            "long",
+            "long"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.java2d.InvalidPipeException",
+      "jniAccessible": true
+    },
+    {
+      "type": "sun.java2d.NullSurfaceData",
+      "jniAccessible": true
+    },
+    {
+      "type": "sun.java2d.SunGraphics2D",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "clipRegion"
+        },
+        {
+          "name": "composite"
+        },
+        {
+          "name": "eargb"
+        },
+        {
+          "name": "lcdTextContrast"
+        },
+        {
+          "name": "pixel"
+        },
+        {
+          "name": "strokeHint"
+        }
+      ]
+    },
+    {
+      "type": "sun.java2d.SurfaceData",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "pData"
+        },
+        {
+          "name": "valid"
+        }
+      ]
+    },
+    {
+      "type": "sun.java2d.loops.Blit",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "long",
+            "sun.java2d.loops.SurfaceType",
+            "sun.java2d.loops.CompositeType",
+            "sun.java2d.loops.SurfaceType"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.java2d.loops.BlitBg",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "long",
+            "sun.java2d.loops.SurfaceType",
+            "sun.java2d.loops.CompositeType",
+            "sun.java2d.loops.SurfaceType"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.java2d.loops.CompositeType",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "AnyAlpha"
+        },
+        {
+          "name": "Src"
+        },
+        {
+          "name": "SrcNoEa"
+        },
+        {
+          "name": "SrcOver"
+        },
+        {
+          "name": "SrcOverNoEa"
+        },
+        {
+          "name": "Xor"
+        }
+      ]
+    },
+    {
+      "type": "sun.java2d.loops.DrawGlyphList",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "long",
+            "sun.java2d.loops.SurfaceType",
+            "sun.java2d.loops.CompositeType",
+            "sun.java2d.loops.SurfaceType"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.java2d.loops.DrawGlyphListAA",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "long",
+            "sun.java2d.loops.SurfaceType",
+            "sun.java2d.loops.CompositeType",
+            "sun.java2d.loops.SurfaceType"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.java2d.loops.DrawGlyphListLCD",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "long",
+            "sun.java2d.loops.SurfaceType",
+            "sun.java2d.loops.CompositeType",
+            "sun.java2d.loops.SurfaceType"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.java2d.loops.DrawLine",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "long",
+            "sun.java2d.loops.SurfaceType",
+            "sun.java2d.loops.CompositeType",
+            "sun.java2d.loops.SurfaceType"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.java2d.loops.DrawParallelogram",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "long",
+            "sun.java2d.loops.SurfaceType",
+            "sun.java2d.loops.CompositeType",
+            "sun.java2d.loops.SurfaceType"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.java2d.loops.DrawPath",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "long",
+            "sun.java2d.loops.SurfaceType",
+            "sun.java2d.loops.CompositeType",
+            "sun.java2d.loops.SurfaceType"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.java2d.loops.DrawPolygons",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "long",
+            "sun.java2d.loops.SurfaceType",
+            "sun.java2d.loops.CompositeType",
+            "sun.java2d.loops.SurfaceType"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.java2d.loops.DrawRect",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "long",
+            "sun.java2d.loops.SurfaceType",
+            "sun.java2d.loops.CompositeType",
+            "sun.java2d.loops.SurfaceType"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.java2d.loops.FillParallelogram",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "long",
+            "sun.java2d.loops.SurfaceType",
+            "sun.java2d.loops.CompositeType",
+            "sun.java2d.loops.SurfaceType"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.java2d.loops.FillPath",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "long",
+            "sun.java2d.loops.SurfaceType",
+            "sun.java2d.loops.CompositeType",
+            "sun.java2d.loops.SurfaceType"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.java2d.loops.FillRect",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "long",
+            "sun.java2d.loops.SurfaceType",
+            "sun.java2d.loops.CompositeType",
+            "sun.java2d.loops.SurfaceType"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.java2d.loops.FillSpans",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "long",
+            "sun.java2d.loops.SurfaceType",
+            "sun.java2d.loops.CompositeType",
+            "sun.java2d.loops.SurfaceType"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.java2d.loops.GraphicsPrimitive",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "pNativePrim"
+        }
+      ]
+    },
+    {
+      "type": "sun.java2d.loops.GraphicsPrimitiveMgr",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "register",
+          "parameterTypes": [
+            "sun.java2d.loops.GraphicsPrimitive[]"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.java2d.loops.GraphicsPrimitive[]"
+    },
+    {
+      "type": "sun.java2d.loops.MaskBlit",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "long",
+            "sun.java2d.loops.SurfaceType",
+            "sun.java2d.loops.CompositeType",
+            "sun.java2d.loops.SurfaceType"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.java2d.loops.MaskFill",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "long",
+            "sun.java2d.loops.SurfaceType",
+            "sun.java2d.loops.CompositeType",
+            "sun.java2d.loops.SurfaceType"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.java2d.loops.ScaledBlit",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "long",
+            "sun.java2d.loops.SurfaceType",
+            "sun.java2d.loops.CompositeType",
+            "sun.java2d.loops.SurfaceType"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.java2d.loops.SurfaceType",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "Any3Byte"
+        },
+        {
+          "name": "Any4Byte"
+        },
+        {
+          "name": "AnyByte"
+        },
+        {
+          "name": "AnyColor"
+        },
+        {
+          "name": "AnyInt"
+        },
+        {
+          "name": "AnyShort"
+        },
+        {
+          "name": "ByteBinary1Bit"
+        },
+        {
+          "name": "ByteBinary2Bit"
+        },
+        {
+          "name": "ByteBinary4Bit"
+        },
+        {
+          "name": "ByteGray"
+        },
+        {
+          "name": "ByteIndexed"
+        },
+        {
+          "name": "ByteIndexedBm"
+        },
+        {
+          "name": "FourByteAbgr"
+        },
+        {
+          "name": "FourByteAbgrPre"
+        },
+        {
+          "name": "Index12Gray"
+        },
+        {
+          "name": "Index8Gray"
+        },
+        {
+          "name": "IntArgb"
+        },
+        {
+          "name": "IntArgbBm"
+        },
+        {
+          "name": "IntArgbPre"
+        },
+        {
+          "name": "IntBgr"
+        },
+        {
+          "name": "IntRgb"
+        },
+        {
+          "name": "IntRgbx"
+        },
+        {
+          "name": "OpaqueColor"
+        },
+        {
+          "name": "ThreeByteBgr"
+        },
+        {
+          "name": "Ushort4444Argb"
+        },
+        {
+          "name": "Ushort555Rgb"
+        },
+        {
+          "name": "Ushort555Rgbx"
+        },
+        {
+          "name": "Ushort565Rgb"
+        },
+        {
+          "name": "UshortGray"
+        },
+        {
+          "name": "UshortIndexed"
+        }
+      ]
+    },
+    {
+      "type": "sun.java2d.loops.TransformHelper",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "long",
+            "sun.java2d.loops.SurfaceType",
+            "sun.java2d.loops.CompositeType",
+            "sun.java2d.loops.SurfaceType"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.java2d.loops.XORComposite",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "alphaMask"
+        },
+        {
+          "name": "xorColor"
+        },
+        {
+          "name": "xorPixel"
+        }
+      ]
+    },
+    {
+      "type": "sun.java2d.marlin.DMarlinRenderingEngine",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "sun.java2d.pipe.Region",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "bands"
+        },
+        {
+          "name": "endIndex"
+        },
+        {
+          "name": "hix"
+        },
+        {
+          "name": "hiy"
+        },
+        {
+          "name": "lox"
+        },
+        {
+          "name": "loy"
+        }
+      ]
+    },
+    {
+      "type": "sun.java2d.pipe.RegionIterator",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "curIndex"
+        },
+        {
+          "name": "numXbands"
+        },
+        {
+          "name": "region"
+        }
+      ]
+    },
+    {
+      "type": "sun.java2d.windows.WindowsFlags",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "d3dEnabled"
+        },
+        {
+          "name": "d3dSet"
+        },
+        {
+          "name": "setHighDPIAware"
+        }
+      ]
+    },
+    {
+      "type": "sun.misc.Unsafe",
+      "fields": [
+        {
+          "name": "theUnsafe"
+        }
+      ]
+    },
+    {
+      "type": "sun.security.provider.DRBG",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "java.security.SecureRandomParameters"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.security.provider.SHA",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "sun.security.provider.SHA2$SHA256",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "sun.text.resources.cldr.FormatData"
+    },
+    {
+      "type": "sun.text.resources.cldr.FormatData_en"
+    },
+    {
+      "type": "sun.text.resources.cldr.FormatData_en_US"
+    }
+  ],
+  "resources": [
+    {
+      "glob": "Common/**"
+    },
+    {
+      "glob": "META-INF/native-image/searobots-fonts/**"
+    },
+    {
+      "glob": "Shaders/**"
+    },
+    {
+      "glob": "Textures/Terrain/custom/**"
+    },
+    {
+      "glob": "Textures/Terrain/impostors/**"
+    },
+    {
+      "glob": "icons/**"
+    },
+    {
+      "glob": "Common/MatDefs/Blur/HGaussianBlur.frag"
+    },
+    {
+      "glob": "Common/MatDefs/Blur/HGaussianBlur.j3md"
+    },
+    {
+      "glob": "Common/MatDefs/Blur/VGaussianBlur.frag"
+    },
+    {
+      "glob": "Common/MatDefs/Blur/VGaussianBlur.j3md"
+    },
+    {
+      "glob": "Common/MatDefs/Gui/Gui.j3md"
+    },
+    {
+      "glob": "Common/MatDefs/Light/Glow.frag"
+    },
+    {
+      "glob": "Common/MatDefs/Light/Lighting.j3md"
+    },
+    {
+      "glob": "Common/MatDefs/Light/PBRLighting.frag"
+    },
+    {
+      "glob": "Common/MatDefs/Light/PBRLighting.j3md"
+    },
+    {
+      "glob": "Common/MatDefs/Light/SPLighting.frag"
+    },
+    {
+      "glob": "Common/MatDefs/Light/SPLighting.vert"
+    },
+    {
+      "glob": "Common/MatDefs/Misc/Particle.frag"
+    },
+    {
+      "glob": "Common/MatDefs/Misc/Particle.j3md"
+    },
+    {
+      "glob": "Common/MatDefs/Misc/Particle.vert"
+    },
+    {
+      "glob": "Common/MatDefs/Misc/Sky.j3md"
+    },
+    {
+      "glob": "Common/MatDefs/Misc/Sky.vert"
+    },
+    {
+      "glob": "Common/MatDefs/Misc/Unshaded.frag"
+    },
+    {
+      "glob": "Common/MatDefs/Misc/Unshaded.j3md"
+    },
+    {
+      "glob": "Common/MatDefs/Misc/Unshaded.vert"
+    },
+    {
+      "glob": "Common/MatDefs/Post/BloomExtract.j3md"
+    },
+    {
+      "glob": "Common/MatDefs/Post/BloomFinal.j3md"
+    },
+    {
+      "glob": "Common/MatDefs/Post/FXAA.frag"
+    },
+    {
+      "glob": "Common/MatDefs/Post/FXAA.j3md"
+    },
+    {
+      "glob": "Common/MatDefs/Post/FXAA.vert"
+    },
+    {
+      "glob": "Common/MatDefs/Post/Fog.frag"
+    },
+    {
+      "glob": "Common/MatDefs/Post/Fog.j3md"
+    },
+    {
+      "glob": "Common/MatDefs/Post/Overlay.frag"
+    },
+    {
+      "glob": "Common/MatDefs/Post/Overlay.j3md"
+    },
+    {
+      "glob": "Common/MatDefs/Post/Post.vert"
+    },
+    {
+      "glob": "Common/MatDefs/Post/ToneMap.frag"
+    },
+    {
+      "glob": "Common/MatDefs/Post/ToneMap.j3md"
+    },
+    {
+      "glob": "Common/MatDefs/Post/bloomExtract.frag"
+    },
+    {
+      "glob": "Common/MatDefs/Post/bloomFinal.frag"
+    },
+    {
+      "glob": "Common/MatDefs/SSAO/Textures/random.png"
+    },
+    {
+      "glob": "Common/MatDefs/SSAO/ssao.frag"
+    },
+    {
+      "glob": "Common/MatDefs/SSAO/ssao.j3md"
+    },
+    {
+      "glob": "Common/MatDefs/SSAO/ssaoBlur.frag"
+    },
+    {
+      "glob": "Common/MatDefs/SSAO/ssaoBlur.j3md"
+    },
+    {
+      "glob": "Common/MatDefs/Shadow/PostShadow.j3md"
+    },
+    {
+      "glob": "Common/MatDefs/Shadow/PostShadowFilter.j3md"
+    },
+    {
+      "glob": "Common/MatDefs/Shadow/PostShadowFilter.vert"
+    },
+    {
+      "glob": "Common/MatDefs/Shadow/PostShadowFilter15.frag"
+    },
+    {
+      "glob": "Common/MatDefs/Shadow/PreShadow.frag"
+    },
+    {
+      "glob": "Common/MatDefs/Shadow/PreShadow.j3md"
+    },
+    {
+      "glob": "Common/MatDefs/Shadow/PreShadow.vert"
+    },
+    {
+      "glob": "Common/MatDefs/Terrain/AdvancedPBRTerrain.j3md"
+    },
+    {
+      "glob": "Common/MatDefs/Terrain/Modular/AfflictionLib.glsllib"
+    },
+    {
+      "glob": "Common/MatDefs/Terrain/Modular/PBRTerrainTextureLayer.glsl"
+    },
+    {
+      "glob": "Common/MatDefs/Terrain/Modular/PBRTerrainUtils.glsllib"
+    },
+    {
+      "glob": "Common/MatDefs/Terrain/PBRTerrain.vert"
+    },
+    {
+      "glob": "Common/MatDefs/Water/Textures/caustics.jpg"
+    },
+    {
+      "glob": "Common/MatDefs/Water/Textures/heightmap.jpg"
+    },
+    {
+      "glob": "Common/MatDefs/Water/Textures/water_normalmap.dds"
+    },
+    {
+      "glob": "Common/MatDefs/Water/Water.j3md"
+    },
+    {
+      "glob": "Common/ShaderLib/BlinnPhongLighting.glsllib"
+    },
+    {
+      "glob": "Common/ShaderLib/GLSLCompat.glsllib"
+    },
+    {
+      "glob": "Common/ShaderLib/Instancing.glsllib"
+    },
+    {
+      "glob": "Common/ShaderLib/Lighting.glsllib"
+    },
+    {
+      "glob": "Common/ShaderLib/MaterialFog.glsllib"
+    },
+    {
+      "glob": "Common/ShaderLib/Math.glsllib"
+    },
+    {
+      "glob": "Common/ShaderLib/MorphAnim.glsllib"
+    },
+    {
+      "glob": "Common/ShaderLib/MultiSample.glsllib"
+    },
+    {
+      "glob": "Common/ShaderLib/NoiseLib.glsllib"
+    },
+    {
+      "glob": "Common/ShaderLib/Optics.glsllib"
+    },
+    {
+      "glob": "Common/ShaderLib/PBR.glsllib"
+    },
+    {
+      "glob": "Common/ShaderLib/Parallax.glsllib"
+    },
+    {
+      "glob": "Common/ShaderLib/Shadows.glsllib"
+    },
+    {
+      "glob": "Common/ShaderLib/Skinning.glsllib"
+    },
+    {
+      "glob": "Common/ShaderLib/TangentUtils.glsllib"
+    },
+    {
+      "glob": "Common/ShaderLib/TriPlanarUtils.glsllib"
+    },
+    {
+      "glob": "Common/ShaderLib/WaterUtil.glsllib"
+    },
+    {
+      "glob": "Common/ShaderLib/module/Light.glsl"
+    },
+    {
+      "glob": "Common/ShaderLib/module/PBRSurface.glsl"
+    },
+    {
+      "glob": "Common/ShaderLib/module/pbrlighting/PBRLightingUtils.glsllib"
+    },
+    {
+      "glob": "Effects/Explosion/flame.png"
+    },
+    {
+      "glob": "Effects/Explosion/flash.png"
+    },
+    {
+      "glob": "Effects/Explosion/shockwave.png"
+    },
+    {
+      "glob": "Effects/Explosion/smoketrail.png"
+    },
+    {
+      "glob": "Effects/Explosion/spark.png"
+    },
+    {
+      "glob": "Interface/Fonts/Console.fnt"
+    },
+    {
+      "glob": "Interface/Fonts/Console.png"
+    },
+    {
+      "glob": "Interface/Fonts/Default.fnt"
+    },
+    {
+      "glob": "Interface/Fonts/Default.png"
+    },
+    {
+      "glob": "META-INF/MANIFEST.MF"
+    },
+    {
+      "glob": "META-INF/services/java.time.zone.ZoneRulesProvider"
+    },
+    {
+      "glob": "META-INF/services/javax.imageio.spi.ImageInputStreamSpi"
+    },
+    {
+      "glob": "META-INF/services/javax.imageio.spi.ImageOutputStreamSpi"
+    },
+    {
+      "glob": "META-INF/services/javax.imageio.spi.ImageReaderSpi"
+    },
+    {
+      "glob": "META-INF/services/javax.imageio.spi.ImageTranscoderSpi"
+    },
+    {
+      "glob": "META-INF/services/javax.imageio.spi.ImageWriterSpi"
+    },
+    {
+      "glob": "META-INF/services/se.hirt.searobots.api.SubmarineController"
+    },
+    {
+      "glob": "Shaders/Effects/Wake.frag"
+    },
+    {
+      "glob": "Shaders/Effects/Wake.j3md"
+    },
+    {
+      "glob": "Shaders/Effects/Wake.vert"
+    },
+    {
+      "glob": "Shaders/Shoreline/AdvancedPBRTerrain.frag"
+    },
+    {
+      "glob": "Shaders/Shoreline/CoastalSky.frag"
+    },
+    {
+      "glob": "Shaders/Shoreline/CoastalSky.j3md"
+    },
+    {
+      "glob": "Shaders/Shoreline/TreeImpostor.j3md"
+    },
+    {
+      "glob": "Shaders/Shoreline/TreeImpostor.vert"
+    },
+    {
+      "glob": "Shaders/Water/CausticWater.frag"
+    },
+    {
+      "glob": "Shaders/Water/CausticWater.j3md"
+    },
+    {
+      "glob": "Textures/Terrain/PBR/Gravel015_1K_AmbientOcclusion.png"
+    },
+    {
+      "glob": "Textures/Terrain/PBR/Gravel015_1K_Color.png"
+    },
+    {
+      "glob": "Textures/Terrain/PBR/Gravel015_1K_Normal.png"
+    },
+    {
+      "glob": "Textures/Terrain/PBR/Gravel015_1K_Roughness.png"
+    },
+    {
+      "glob": "Textures/Terrain/PBR/Ground036_1K_Color.png"
+    },
+    {
+      "glob": "Textures/Terrain/PBR/Ground036_1K_Normal.png"
+    },
+    {
+      "glob": "Textures/Terrain/PBR/Ground036_1K_Roughness.png"
+    },
+    {
+      "glob": "Textures/Terrain/PBR/Ground037_1K_AmbientOcclusion.png"
+    },
+    {
+      "glob": "Textures/Terrain/PBR/Ground037_1K_Color.png"
+    },
+    {
+      "glob": "Textures/Terrain/PBR/Ground037_1K_Normal.png"
+    },
+    {
+      "glob": "Textures/Terrain/PBR/Ground037_1K_Roughness.png"
+    },
+    {
+      "glob": "Textures/Terrain/PBR/Rock035_1K_AmbientOcclusion.png"
+    },
+    {
+      "glob": "Textures/Terrain/PBR/Rock035_1K_Color.png"
+    },
+    {
+      "glob": "Textures/Terrain/PBR/Rock035_1K_Normal.png"
+    },
+    {
+      "glob": "Textures/Terrain/PBR/Rock035_1K_Roughness.png"
+    },
+    {
+      "glob": "Textures/Terrain/impostors/broadleaf-side-albedo.png"
+    },
+    {
+      "glob": "Textures/Terrain/impostors/broadleaf-side-normal.png"
+    },
+    {
+      "glob": "Textures/Terrain/impostors/broadleaf-top-albedo.png"
+    },
+    {
+      "glob": "Textures/Terrain/impostors/broadleaf-top-normal.png"
+    },
+    {
+      "glob": "Textures/Terrain/impostors/bush-side-albedo.png"
+    },
+    {
+      "glob": "Textures/Terrain/impostors/bush-side-normal.png"
+    },
+    {
+      "glob": "Textures/Terrain/impostors/bush-top-albedo.png"
+    },
+    {
+      "glob": "Textures/Terrain/impostors/bush-top-normal.png"
+    },
+    {
+      "glob": "Textures/Terrain/impostors/conifer-side-albedo.png"
+    },
+    {
+      "glob": "Textures/Terrain/impostors/conifer-side-normal.png"
+    },
+    {
+      "glob": "Textures/Terrain/impostors/conifer-top-albedo.png"
+    },
+    {
+      "glob": "Textures/Terrain/impostors/conifer-top-normal.png"
+    },
+    {
+      "glob": "Textures/Terrain/impostors/palm-side-albedo.png"
+    },
+    {
+      "glob": "Textures/Terrain/impostors/palm-side-normal.png"
+    },
+    {
+      "glob": "Textures/Terrain/impostors/palm-top-albedo.png"
+    },
+    {
+      "glob": "Textures/Terrain/impostors/palm-top-normal.png"
+    },
+    {
+      "glob": "com/jme3/asset/Desktop.cfg"
+    },
+    {
+      "glob": "com/jme3/asset/General.cfg"
+    },
+    {
+      "glob": "com/jme3/system/version.properties"
+    },
+    {
+      "glob": "icons/searobots-1024.png"
+    },
+    {
+      "glob": "icons/searobots-128.png"
+    },
+    {
+      "glob": "icons/searobots-16.png"
+    },
+    {
+      "glob": "icons/searobots-24.png"
+    },
+    {
+      "glob": "icons/searobots-256.png"
+    },
+    {
+      "glob": "icons/searobots-32.png"
+    },
+    {
+      "glob": "icons/searobots-48.png"
+    },
+    {
+      "glob": "icons/searobots-512.png"
+    },
+    {
+      "glob": "icons/searobots-64.png"
+    },
+    {
+      "glob": "lemur.build.date"
+    },
+    {
+      "glob": "models/submarine-coating-normal.png"
+    },
+    {
+      "glob": "models/submarine-coating-spec.png"
+    },
+    {
+      "glob": "models/submarine-coating.png"
+    },
+    {
+      "glob": "models/submarine-draft.png"
+    },
+    {
+      "glob": "models/submarine-hybrid.mtl"
+    },
+    {
+      "glob": "models/submarine-hybrid.obj"
+    },
+    {
+      "glob": "models/submarine-rescue.png"
+    },
+    {
+      "glob": "models/submarine-tiles-normal.png"
+    },
+    {
+      "glob": "models/submarine-tiles-spec.png"
+    },
+    {
+      "glob": "models/submarine-tiles.png"
+    },
+    {
+      "glob": "models/submarine-weathering.png"
+    },
+    {
+      "glob": "models/surface-ship-container.png"
+    },
+    {
+      "glob": "models/surface-ship-hull.png"
+    },
+    {
+      "glob": "models/surface-ship.mtl"
+    },
+    {
+      "glob": "models/surface-ship.obj"
+    },
+    {
+      "glob": "models/torpedo-paint.png"
+    },
+    {
+      "glob": "models/torpedo.mtl"
+    },
+    {
+      "glob": "models/torpedo.obj"
+    },
+    {
+      "glob": "opengl32.dll"
+    },
+    {
+      "glob": "org/lwjgl/Version.class"
+    },
+    {
+      "glob": "org/slf4j/impl/StaticLoggerBinder.class"
+    },
+    {
+      "module": "java.base",
+      "glob": "jdk/internal/icu/impl/data/icudt76b/ubidi.icu"
+    },
+    {
+      "module": "java.desktop",
+      "glob": "sun/awt/resources/awt_en.properties"
+    },
+    {
+      "module": "java.desktop",
+      "glob": "sun/awt/resources/awt_en_US.properties"
+    },
+    {
+      "module": "java.logging",
+      "glob": "sun/util/logging/resources/logging_en.properties"
+    },
+    {
+      "module": "java.logging",
+      "glob": "sun/util/logging/resources/logging_en_US.properties"
+    },
+    {
+      "module": "jdk.jfr",
+      "glob": "jdk/jfr/internal/types/metadata.bin"
+    },
+    {
+      "bundle": "sun.awt.resources.awt"
+    },
+    {
+      "bundle": "sun.util.logging.resources.logging"
+    }
+  ],
+  "foreign": {
+    "upcalls": [
+      {
+        "returnType": "jint",
+        "parameterTypes": [
+          "jint",
+          "void*"
+        ]
+      }
+    ],
+    "downcalls": [
+      {
+        "returnType": "void",
+        "parameterTypes": [
+          "jfloat",
+          "void*",
+          "void*",
+          "void*",
+          "jint",
+          "jint",
+          "jint",
+          "jint",
+          "jint",
+          "jfloat",
+          "jfloat",
+          "jint",
+          "jint",
+          "void*",
+          "void*"
+        ]
+      },
+      {
+        "returnType": "void*",
+        "parameterTypes": [
+          "jlong"
+        ]
+      },
+      {
+        "returnType": "void*",
+        "parameterTypes": [
+          "void*",
+          "void*",
+          "void*",
+          "void*",
+          "void*"
+        ]
+      },
+      {
+        "returnType": "void*",
+        "parameterTypes": [
+          "void*"
+        ]
+      },
+      {
+        "returnType": "void",
+        "parameterTypes": [
+          "void*"
+        ]
+      }
+    ],
+    "directUpcalls": [
+      {
+        "class": "sun.font.HBShaper",
+        "method": "get_glyph_contour_point",
+        "returnType": "jint",
+        "parameterTypes": [
+          "void*",
+          "void*",
+          "jint",
+          "jint",
+          "void*",
+          "void*",
+          "void*"
+        ]
+      },
+      {
+        "class": "sun.font.HBShaper",
+        "method": "store_layout_results",
+        "returnType": "void",
+        "parameterTypes": [
+          "jint",
+          "jint",
+          "jint",
+          "jfloat",
+          "jfloat",
+          "jfloat",
+          "jint",
+          "jint",
+          "void*",
+          "void*"
+        ]
+      },
+      {
+        "class": "sun.font.HBShaper",
+        "method": "get_glyph_h_advance",
+        "returnType": "jint",
+        "parameterTypes": [
+          "void*",
+          "void*",
+          "jint",
+          "void*"
+        ]
+      },
+      {
+        "class": "sun.font.HBShaper",
+        "method": "get_variation_glyph",
+        "returnType": "jint",
+        "parameterTypes": [
+          "void*",
+          "void*",
+          "jint",
+          "jint",
+          "void*",
+          "void*"
+        ]
+      },
+      {
+        "class": "sun.font.HBShaper",
+        "method": "get_glyph_v_advance",
+        "returnType": "jint",
+        "parameterTypes": [
+          "void*",
+          "void*",
+          "jint",
+          "void*"
+        ]
+      },
+      {
+        "class": "sun.font.HBShaper",
+        "method": "get_nominal_glyph",
+        "returnType": "jint",
+        "parameterTypes": [
+          "void*",
+          "void*",
+          "jint",
+          "void*",
+          "void*"
+        ]
+      }
+    ]
+  }
+}

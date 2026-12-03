@@ -42,3 +42,7 @@ replays/
 
 # Ad-hoc viewer launch classpath dump (machine-specific absolute paths)
 viewer-cp.txt
+
+# Inno Setup output + staged native binaries
+installer/Output/
+installer/app/

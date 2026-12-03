@@ -380,10 +380,7 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 	 * -XstartOnFirstThread.
 	 */
 	public static void main(String[] args) {
-		// GLFW owns the macOS event loop. Java2D is only used for offscreen images (such as
-		// name decals); letting AWT start its own AppKit loop stops rendering at the first decal.
-		if (System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("mac"))
-			System.setProperty("java.awt.headless", "true");
+		configureNativeAwt();
 
 		// --showreel renders the README film offline instead (see Showreel)
 		if (args.length > 0 && args[0].equals("--showreel")) {
@@ -530,8 +527,7 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 	 * frame cap or vsync (frames are paced by the recording, not the display).
 	 */
 	static void startShowreel(java.nio.file.Path replay, Showreel showreel, int width, int height) {
-		if (System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("mac"))
-			System.setProperty("java.awt.headless", "true");
+		configureNativeAwt();
 		var app = new SubmarineScene3D();
 		app.standalone = true;
 		app.replayPath = replay.toString();
@@ -563,6 +559,8 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 	private se.hirt.searobots.engine.WorldGenerator standaloneGenerator;
 	private volatile GeneratedWorld standaloneWorld;
 	private SimulationManager standaloneSimManager;
+	private org.lwjgl.glfw.GLFWDropCallback dropCallback;
+	private long dropCallbackWindow;
 
 	static FilterPostProcessor createFilterPostProcessor(AssetManager assets, Renderer renderer, int samples) {
 		var processor = new FilterPostProcessor(assets);
@@ -1442,6 +1440,69 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 				ws.setEnabled(!ws.isEnabled());
 			}
 		}, "WaterSettings");
+
+		ensureDropCallback();
+	}
+
+	/**
+	 * Installs (or re-installs after fullscreen window restart) a GLFW file-drop handler so users
+	 * can drag {@code .srl} combat logs directly onto the viewer window.
+	 */
+	private void ensureDropCallback() {
+		if (!standalone)
+			return;
+		long win = org.lwjgl.glfw.GLFW.glfwGetCurrentContext();
+		if (win == 0 || win == dropCallbackWindow)
+			return;
+		if (dropCallback != null)
+			dropCallback.free();
+		dropCallbackWindow = win;
+		dropCallback = org.lwjgl.glfw.GLFW.glfwSetDropCallback(win, (window, count, names) -> {
+			for (int i = 0; i < count; i++) {
+				String dropped = org.lwjgl.glfw.GLFWDropCallback.getName(names, i);
+				if (dropped != null && dropped.toLowerCase(java.util.Locale.ROOT).endsWith(".srl")) {
+					enqueue(() -> {
+						loadReplay(java.nio.file.Path.of(dropped));
+						return null;
+					});
+					return;
+				}
+			}
+		});
+	}
+
+	private static void configureNativeAwt() {
+		// GLFW owns the window and event loop. Java2D is only used for offscreen images
+		// (icons, hull decals); headless mode avoids starting a competing AWT toolkit thread.
+		if (System.getProperty("java.awt.headless") == null)
+			System.setProperty("java.awt.headless", "true");
+
+		// In a GraalVM Native Image executable, java.home is unset; SunFontManager requires a
+		// non-null java.home and (on Windows) ${java.home}/lib/fontconfig.bfc to resolve logical
+		// fonts for decals. Do not set sun.awt.fontconfig, which forces properties-file parsing.
+		if (System.getProperty("java.home") != null)
+			return;
+		var runtimeDir = java.nio.file.Path.of(System.getProperty("java.io.tmpdir", "."), "searobots-native");
+		System.setProperty("java.home", runtimeDir.toString());
+		try (var in = SubmarineScene3D.class
+				.getResourceAsStream("/META-INF/native-image/searobots-fonts/fontconfig.bfc")) {
+			if (in != null) {
+				var libDir = runtimeDir.resolve("lib");
+				java.nio.file.Files.createDirectories(libDir);
+				var fc = libDir.resolve("fontconfig.bfc");
+				if (!java.nio.file.Files.exists(fc) || java.nio.file.Files.size(fc) == 0) {
+					var tmp = java.nio.file.Files.createTempFile(libDir, "fontconfig-", ".tmp");
+					java.nio.file.Files.copy(in, tmp, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+					try {
+						java.nio.file.Files.move(tmp, fc, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+					} catch (java.io.IOException moveEx) {
+						java.nio.file.Files.deleteIfExists(tmp);
+					}
+				}
+			}
+		} catch (java.io.IOException ignored) {
+			// Linux uses system libfontconfig directly and does not bundle fontconfig.bfc.
+		}
 	}
 
 	private static void loadIcons(AppSettings settings) {
@@ -1530,7 +1591,7 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 	 * palette's "Load latest replay" action.
 	 */
 	private void loadLatestReplay() {
-		java.nio.file.Path dir = java.nio.file.Path.of("replays");
+		java.nio.file.Path dir = SimulationManager.replayDirectory();
 		// The current live match is being recorded to an open, still-growing file; never
 		// offer it as "latest" or the reader would parse it mid-write.
 		var recording = standaloneSimManager.currentRecordingFile();
@@ -1968,6 +2029,7 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			updateLoading(tpf);
 			return;
 		}
+		ensureDropCallback();
 		updateTerrainLoading();
 		updateLoading(tpf);
 		if (terrainGeometry == null)
@@ -2368,6 +2430,13 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 	@Override
 	public void destroy() {
 		loadingWorker.shutdownNow();
+		if (standaloneSimManager != null)
+			standaloneSimManager.stop();
+		if (dropCallback != null) {
+			dropCallback.free();
+			dropCallback = null;
+			dropCallbackWindow = 0;
+		}
 		if (terrainWork != null && terrainWork.isDone()) {
 			try {
 				terrainWork.get().close();
