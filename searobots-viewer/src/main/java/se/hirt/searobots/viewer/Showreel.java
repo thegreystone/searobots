@@ -70,6 +70,7 @@ final class Showreel {
 	private final String ffmpeg;
 	private final LocalTime timeOfDay;
 	private final String title, tagline, url;
+	private final boolean benchmark;
 	private final PrintStream log;
 
 	private enum Phase {
@@ -82,19 +83,24 @@ final class Showreel {
 	private CinematicDirector director;
 	private FixedTimer timer;
 	private Phase phase = Phase.LOADING;
-	private int frame, totalFrames, warmup, settled, holds;
+	private int frame, totalFrames, warmup, settled, holds, beatFrames;
 	private int beatIndex = -1;
 	private double beatStart;
 	private boolean cuePending;
-	private long started;
+	private long started, beatStarted;
 
 	Showreel(ShowreelPlan plan, Path output, int fps, int crf, String ffmpeg, LocalTime timeOfDay, PrintStream log) {
 		this(plan, output, fps, crf, ffmpeg, timeOfDay, ShowreelOverlay.DEFAULT_TITLE, ShowreelOverlay.DEFAULT_TAGLINE,
-				URL, log);
+				URL, false, log);
 	}
 
 	Showreel(ShowreelPlan plan, Path output, int fps, int crf, String ffmpeg, LocalTime timeOfDay, String title,
 			String tagline, String url, PrintStream log) {
+		this(plan, output, fps, crf, ffmpeg, timeOfDay, title, tagline, url, false, log);
+	}
+
+	Showreel(ShowreelPlan plan, Path output, int fps, int crf, String ffmpeg, LocalTime timeOfDay, String title,
+			String tagline, String url, boolean benchmark, PrintStream log) {
 		this.plan = plan;
 		this.output = output;
 		this.fps = fps;
@@ -104,6 +110,7 @@ final class Showreel {
 		this.title = title;
 		this.tagline = tagline;
 		this.url = url;
+		this.benchmark = benchmark;
 		this.log = log;
 		this.totalFrames = (int) Math.round(plan.length() * fps);
 	}
@@ -133,6 +140,7 @@ final class Showreel {
 			int index = beatAt(time);
 			boolean jumped = false;
 			if (index != beatIndex) {
+				logCompletedBeat();
 				beatIndex = index;
 				beatStart = startOf(index);
 				jumped = enterBeat(plan.beats().get(index));
@@ -184,7 +192,9 @@ final class Showreel {
 			return;
 		}
 		holds = 0;
-		recorder.captureNextFrame();
+		if (recorder != null)
+			recorder.captureNextFrame();
+		beatFrames++;
 		frame++;
 		if (frame % (fps * 5) == 0 && !healthy())
 			return;
@@ -205,9 +215,11 @@ final class Showreel {
 		var cam = scene.showreelCamera();
 		overlay = new ShowreelOverlay(scene.getAssetManager(), cam.getWidth(), cam.getHeight(), title, tagline, url);
 		scene.getGuiNode().attachChild(overlay.root());
-		var views = scene.getRenderManager().getPostViews();
-		recorder = new FrameRecorder(output, ffmpeg, fps, crf);
-		views.get(views.size() - 1).addProcessor(recorder);
+		if (!benchmark) {
+			var views = scene.getRenderManager().getPostViews();
+			recorder = new FrameRecorder(output, ffmpeg, fps, crf);
+			views.get(views.size() - 1).addProcessor(recorder);
+		}
 		timer = new FixedTimer(fps);
 		scene.setTimer(timer);
 		scene.showreelEmphasizePings();
@@ -223,21 +235,51 @@ final class Showreel {
 		beatIndex = 0;
 		beatStart = 0;
 		cuePending = true;
-		log.printf(Locale.ROOT, "Scene loaded; settling before recording (%s)%n", overlay);
+		log.printf(Locale.ROOT, "Scene loaded; settling before %s (%s)%n", benchmark ? "benchmark" : "recording",
+				overlay);
 	}
 
 	private void startRecording() {
 		phase = Phase.RECORDING;
 		frame = 0;
 		beatIndex = -1;
+		beatFrames = 0;
+		if (benchmark)
+			org.lwjgl.opengl.GL11.glFinish();
 		started = System.nanoTime();
-		log.printf(Locale.ROOT, "Recording %d frames (%.1f s at %d fps) to %s%n", totalFrames, plan.length(), fps,
-				output.toAbsolutePath());
+		beatStarted = started;
+		if (benchmark)
+			log.printf(Locale.ROOT, "Benchmarking %d frames (%.1f s at %d fps)%n", totalFrames, plan.length(), fps);
+		else
+			log.printf(Locale.ROOT, "Recording %d frames (%.1f s at %d fps) to %s%n", totalFrames, plan.length(), fps,
+					output.toAbsolutePath());
+	}
+
+	private void logCompletedBeat() {
+		if (!benchmark || beatIndex < 0 || beatFrames <= 0)
+			return;
+		org.lwjgl.opengl.GL11.glFinish();
+		long now = System.nanoTime();
+		double sec = Math.max(1e-6, (now - beatStarted) / 1e9);
+		var prev = plan.beats().get(beatIndex);
+		log.printf(Locale.ROOT, "    [bench] %-18s %-13s %4d frames  %6.1f fps  (%5.2f ms/frame)%n", prev.label(),
+				prev.shot(), beatFrames, beatFrames / sec, sec * 1000.0 / beatFrames);
+		beatFrames = 0;
+		beatStarted = System.nanoTime();
 	}
 
 	private void finish() {
 		phase = Phase.FINISHED;
 		overlay.setFade(1);
+		if (benchmark) {
+			logCompletedBeat();
+			org.lwjgl.opengl.GL11.glFinish();
+			double seconds = Math.max(1e-6, (System.nanoTime() - started) / 1e9);
+			log.printf(Locale.ROOT, "Benchmark done: %d frames in %.2f s (%.1f fps, %.2f ms/frame)%n", frame, seconds,
+					frame / seconds, seconds * 1000.0 / Math.max(1, frame));
+			scene.stop();
+			return;
+		}
 		try {
 			recorder.finish();
 			double seconds = (System.nanoTime() - started) / 1e9;
@@ -266,6 +308,8 @@ final class Showreel {
 		double rate = frame / seconds;
 		log.printf(Locale.ROOT, "  %5.1f%%  frame %d/%d  %.1f fps  about %.0f s to go%n", 100.0 * frame / totalFrames,
 				frame, totalFrames, rate, (totalFrames - frame) / Math.max(0.1, rate));
+		if (recorder == null)
+			return true;
 		try {
 			recorder.checkHealthy();
 			return true;
@@ -494,6 +538,12 @@ final class Showreel {
 		Files.writeString(planFile, plan.describe());
 		if (options.planOnly)
 			return;
+		if (options.benchmark) {
+			var showreel = new Showreel(plan, options.out, options.fps, options.crf, null, options.time, options.title,
+					options.tagline, options.url, true, console);
+			SubmarineScene3D.startShowreel(candidate.replay(), showreel, options.width, options.height);
+			return;
+		}
 
 		String ffmpeg = options.frames != null ? null : FrameRecorder.findFfmpeg(options.ffmpeg);
 		Path target = options.out;
@@ -524,7 +574,7 @@ final class Showreel {
 		String tagline = ShowreelOverlay.DEFAULT_TAGLINE;
 		String url = URL;
 		LocalTime time = LocalTime.of(15, 0);
-		boolean planOnly;
+		boolean planOnly, benchmark;
 
 		static Options parse(String[] args) {
 			var o = new Options();
@@ -553,6 +603,7 @@ final class Showreel {
 				case "--tagline" -> o.tagline = args[++i];
 				case "--url" -> o.url = args[++i];
 				case "--plan-only" -> o.planOnly = true;
+				case "--benchmark" -> o.benchmark = true;
 				case "--help", "-h" -> {
 					System.out.println(HELP);
 					return null;
@@ -593,5 +644,6 @@ final class Showreel {
 			  --ffmpeg PATH     ffmpeg executable
 			  --frames DIR      write PNG frames instead of a video
 			  --plan-only       scout and plan, print the plan, render nothing
+			  --benchmark       render uncapped without frame readback/encoding and log per-beat FPS
 			""";
 }

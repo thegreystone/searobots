@@ -106,6 +106,11 @@ final class UnderwaterGodRaysFilter extends Filter {
 	private float waterTransparency = 0.16f;
 	private float underWaterFogDistance = 376f;
 	private Texture2D customHeightMap;
+	private Texture2D waveCascade0;
+	private Texture2D waveCascade1;
+	private Texture2D waveCascade2;
+	private final Vector3f cascadePatchSizes = new Vector3f(OceanSpectrumSynthesizer.PATCH_L0,
+			OceanSpectrumSynthesizer.PATCH_L1, OceanSpectrumSynthesizer.PATCH_L2);
 
 	private int hullCount = 0;
 	private final Vector4f[] hullCenters = new Vector4f[MAX_HULL_OCCLUDERS];
@@ -194,6 +199,11 @@ final class UnderwaterGodRaysFilter extends Filter {
 		underWaterFogDistance = water.getUnderWaterFogDistance();
 		if (water.getHeightTexture() != null)
 			customHeightMap = water.getHeightTexture();
+		OceanSpectrumSynthesizer synth = water.oceanSpectrum();
+		waveCascade0 = synth.cascadeTexture(0);
+		waveCascade1 = synth.cascadeTexture(1);
+		waveCascade2 = synth.cascadeTexture(2);
+		cascadePatchSizes.set(synth.patchSizes());
 		applyParameters();
 	}
 
@@ -396,6 +406,12 @@ final class UnderwaterGodRaysFilter extends Filter {
 		Texture2D heightMap = customHeightMap != null ? customHeightMap : defaultHeightMap;
 		if (heightMap != null)
 			rayMaterial.setTexture("HeightMap", heightMap);
+		if (waveCascade0 != null && waveCascade1 != null && waveCascade2 != null) {
+			rayMaterial.setTexture("WaveCascade0", waveCascade0);
+			rayMaterial.setTexture("WaveCascade1", waveCascade1);
+			rayMaterial.setTexture("WaveCascade2", waveCascade2);
+			rayMaterial.setVector3("CascadePatchSizes", cascadePatchSizes);
+		}
 		rayMaterial.setFloat("Time", waveTime);
 		rayMaterial.setFloat("WaterHeight", waterHeight);
 		rayMaterial.setFloat("MaxAmplitude", maxAmplitude);

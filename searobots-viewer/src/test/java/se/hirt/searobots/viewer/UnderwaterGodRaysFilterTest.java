@@ -188,6 +188,10 @@ class UnderwaterGodRaysFilterTest {
 			assertEquals(0.22f, (Float) mat.getParam("WaterTransparency").getValue(), 1e-5f);
 			assertEquals(410f, (Float) mat.getParam("UnderWaterFogDistance").getValue(), 1e-5f);
 			assertEquals(new Vector3f(7f, 19f, 29f), mat.getParam("ColorExtinction").getValue());
+			assertSame(water.oceanSpectrum().cascadeTexture(0), mat.getTextureParam("WaveCascade0").getTextureValue());
+			assertSame(water.oceanSpectrum().cascadeTexture(1), mat.getTextureParam("WaveCascade1").getTextureValue());
+			assertSame(water.oceanSpectrum().cascadeTexture(2), mat.getTextureParam("WaveCascade2").getTextureValue());
+			assertEquals(water.oceanSpectrum().patchSizes(), mat.getParam("CascadePatchSizes").getValue());
 		} finally {
 			fpp.cleanup();
 		}

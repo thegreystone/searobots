@@ -1,0 +1,56 @@
+MaterialDef Underwater Motes {
+
+    MaterialParameters {
+        Texture2D WaveLensMap -LINEAR
+        Texture2D TerrainHeightMap -LINEAR
+        Texture2D WaveCascade0 -LINEAR
+        Texture2D WaveCascade1 -LINEAR
+
+        Vector3 CascadePatchSizes
+        Vector4 TerrainBounds
+        Float Time : 0.0
+        Float WaterHeight : 0.0
+        Float MaxAmplitude : 0.45
+        Vector2 WindDirection
+        Vector3 LightDir
+        Color LightColor
+        Color WaterColor
+        Float WaterDensity : 0.0026
+        Float FogDensity : 0.0008
+        Float Intensity : 1.0
+
+        Float PlungeProgress : 0.0
+        Vector3 PlungeOrigin
+
+        Int HullCount
+        Vector4Array HullCenters
+        Vector4Array HullAxes
+    }
+
+    Technique {
+        VertexShader   GLSL310 GLSL300 GLSL150 GLSL120 : Shaders/Effects/UnderwaterMotes.vert
+        FragmentShader GLSL310 GLSL300 GLSL150 GLSL120 : Shaders/Effects/UnderwaterMotes.frag
+
+        WorldParameters {
+            ViewProjectionMatrix
+            CameraPosition
+            CameraDirection
+            CameraLeft
+            CameraUp
+            Resolution
+        }
+
+        Defines {
+            HAS_TERRAIN_MAP : TerrainHeightMap
+            HAS_HULL_OCCLUDERS : HullCenters
+            HAS_OCEAN_CASCADES : WaveCascade0
+        }
+
+        RenderState {
+            Blend AlphaAdditive
+            DepthTest On
+            DepthWrite Off
+            FaceCull Off
+        }
+    }
+}

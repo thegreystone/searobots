@@ -55,6 +55,12 @@ MaterialDef Advanced Water With Surface-Aware Caustics {
         Vector4Array HullCenters
         Vector4Array HullAxes
 
+        Texture2D WaveCascade0 -LINEAR
+        Texture2D WaveCascade1 -LINEAR
+        Texture2D WaveCascade2 -LINEAR
+        Vector3 CascadePatchSizes
+        Vector3 CascadeSlopeVariance
+
     }
 
     Technique {
@@ -79,6 +85,7 @@ MaterialDef Advanced Water With Surface-Aware Caustics {
             SQUARE_AREA : SquareArea
             HAS_TERRAIN_MAP : TerrainHeightMap
             HAS_HULL_OCCLUDERS : HullCenters
+            HAS_OCEAN_CASCADES : WaveCascade0
         }
     }
 

@@ -1,21 +1,46 @@
 MaterialDef Cavitation Wake {
     MaterialParameters {
         Texture2D Texture
+        Texture2D WaveLensMap -LINEAR
+        Texture2D TerrainHeightMap -LINEAR
+        Texture2D WaveCascade0 -LINEAR
+        Texture2D WaveCascade1 -LINEAR
+
+        Vector3 CascadePatchSizes
+        Vector4 TerrainBounds
         Float WaterHeight : 0.0
         Float WaterDensity : 0.0
         Float FogDensity : 0.0
         Float SurfaceEnabled : 0.0
         Float SurfaceDensity : 0.0
+
+        Float SunShaftBoost : 0.0
+        Float Time : 0.0
+        Float MaxAmplitude : 0.45
+        Vector2 WindDirection
+        Vector3 LightDir
+        Color LightColor
+
+        Int HullCount
+        Vector4Array HullCenters
+        Vector4Array HullAxes
     }
 
     Technique {
-        VertexShader GLSL300 GLSL150 GLSL120 GLSL100: Shaders/Effects/Wake.vert
-        FragmentShader GLSL300 GLSL150 GLSL120 GLSL100: Shaders/Effects/Wake.frag
+        VertexShader GLSL310 GLSL300 GLSL150 GLSL120 GLSL100: Shaders/Effects/Wake.vert
+        FragmentShader GLSL310 GLSL300 GLSL150 GLSL120 GLSL100: Shaders/Effects/Wake.frag
 
         WorldParameters {
             WorldViewProjectionMatrix
             WorldMatrix
             CameraPosition
+        }
+
+        Defines {
+            HAS_WAVE_LENS : WaveLensMap
+            HAS_TERRAIN_MAP : TerrainHeightMap
+            HAS_HULL_OCCLUDERS : HullCenters
+            HAS_OCEAN_CASCADES : WaveCascade0
         }
 
         RenderState {

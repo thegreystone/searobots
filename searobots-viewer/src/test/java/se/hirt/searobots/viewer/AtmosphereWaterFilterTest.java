@@ -125,11 +125,12 @@ class AtmosphereWaterFilterTest {
 			assertEquals(stockParam.getVarType(), ours.getVarType(),
 					"Type mismatch on stock water parameter " + stockParam.getName());
 		}
-		Set<String> extraOcclusionParams = Set.of("TerrainHeightMap", "TerrainBounds", "HullCount", "HullCenters",
-				"HullAxes");
-		for (String extra : extraOcclusionParams)
-			assertNotNull(water.getMaterialDef().getMaterialParam(extra), "Missing occlusion parameter " + extra);
-		assertEquals(stock.getMaterialDef().getMaterialParams().size() + extraOcclusionParams.size(),
+		Set<String> extraWaterParams = Set.of("TerrainHeightMap", "TerrainBounds", "HullCount", "HullCenters",
+				"HullAxes", "WaveCascade0", "WaveCascade1", "WaveCascade2", "CascadePatchSizes",
+				"CascadeSlopeVariance");
+		for (String extra : extraWaterParams)
+			assertNotNull(water.getMaterialDef().getMaterialParam(extra), "Missing water parameter " + extra);
+		assertEquals(stock.getMaterialDef().getMaterialParams().size() + extraWaterParams.size(),
 				water.getMaterialDef().getMaterialParams().size());
 
 		String shader = resource("/Shaders/Water/CausticWater.frag");
@@ -137,6 +138,16 @@ class AtmosphereWaterFilterTest {
 		assertTrue(shader.contains("m_CausticsIntensity * facingSun"), "caustics must be weighted by facing");
 		assertTrue(shader.contains("aboveCaustics = evaluateUnifiedCaustics("),
 				"above-water shallow seabed and hulls must share unified caustics");
+		assertTrue(shader.contains("computeOceanWaveNormal("),
+				"above-water and underwater views must share the 3-cascade TMA ocean wave field");
+		assertTrue(shader.contains("m_CascadeSlopeVariance"),
+				"unresolved sub-pixel wave slope variance must feed the microfacet BRDF");
+		assertTrue(shader.contains("texCoordProj.y += reflDisp"),
+				"planar reflections must displace both X and Y axes rather than unused Z");
+		assertTrue(shader.contains("dMax - dMin < 0.00008"),
+				"MSAA water shading must skip redundant per-sample work away from depth edges");
+		assertTrue(shader.contains("smoothstep(0.86, 0.995, sin2ThetaT)"),
+				"Snell's window must reach full TIR before critical angle to avoid unrefracted glints");
 		assertTrue(resource("/Shaders/Water/CausticWater.j3md").contains("Shaders/Water/CausticWater.frag"));
 	}
 

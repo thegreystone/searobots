@@ -308,6 +308,7 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 	private FogFilter fogFilter;
 	private AtmosphereWaterFilter waterFilter;
 	private UnderwaterGodRaysFilter godRaysFilter;
+	private UnderwaterParticles underwaterParticles;
 	private FilterPostProcessor fpp;
 	private volatile boolean atmosphereEnabled = true;
 	private volatile boolean godRaysEnabled = true;
@@ -537,12 +538,23 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		settings.setSamples(4);
 		settings.setGammaCorrection(true);
 		settings.setResizable(false);
-		loadIcons(settings);
+		settings.setCenterWindow(false);
+		settings.setAudioRenderer(null);
+		boolean headlessDisplay = org.lwjgl.glfw.GLFW.glfwInit() && org.lwjgl.glfw.GLFW.glfwGetPrimaryMonitor() == 0L;
+		if (headlessDisplay) {
+			settings.setCustomRenderer(GodRaysRenderCheck.SleepSafeOffscreenBuffer.class);
+		} else {
+			loadIcons(settings);
+		}
 		app.setSettings(settings);
 		app.setShowSettings(false);
 		app.setPauseOnLostFocus(false);
 		app.standaloneGenerator = new se.hirt.searobots.engine.WorldGenerator();
-		app.start();
+		if (headlessDisplay) {
+			app.start(com.jme3.system.JmeContext.Type.OffscreenSurface);
+		} else {
+			app.start();
+		}
 	}
 
 	// Standalone mode state (null/false when embedded in Swing)
@@ -848,6 +860,8 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		fpp.addFilter(waterFilter);
 		godRaysFilter = new UnderwaterGodRaysFilter();
 		fpp.addFilter(godRaysFilter);
+		underwaterParticles = new UnderwaterParticles(assetManager);
+		rootNode.attachChild(underwaterParticles.geometry());
 		// Trails, underwater effects and bubble wakes draw after water and fog, which would otherwise
 		// obscure them using the depth of the sky or seabed behind them.
 		fpp.addFilter(new com.jme3.post.filters.TranslucentBucketFilter());
@@ -2143,7 +2157,12 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 
 			sunHour = (startTime.toSecondOfDay() / 3600f + latestTick / 50f / 3600f) % 24f;
 			updateAtmosphere();
-			WakeMaterial.update(wakeMaterial, waterFilter, fogFilter, atmosphereEnabled);
+			WakeMaterial.update(wakeMaterial, waterFilter, fogFilter, godRaysFilter, atmosphereEnabled);
+			if (underwaterParticles != null) {
+				boolean particlesActive = godRaysEnabled && !debugMode && atmosphereEnabled;
+				underwaterParticles.update(effectsPaused(getActiveSim()) ? 0f : tpf, cam.getLocation(), waterFilter,
+						fogFilter, godRaysFilter, particlesActive);
+			}
 		} catch (Throwable t) {
 			System.err.println("EXCEPTION in simpleUpdate (frame " + frameCount + "):");
 			t.printStackTrace(System.err);
