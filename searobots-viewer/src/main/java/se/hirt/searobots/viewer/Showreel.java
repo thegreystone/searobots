@@ -70,6 +70,7 @@ final class Showreel {
 	private final String ffmpeg;
 	private final LocalTime timeOfDay;
 	private final String title, tagline, url;
+	private final boolean noCards, noOverlays;
 	private final boolean benchmark;
 	private final PrintStream log;
 
@@ -101,6 +102,11 @@ final class Showreel {
 
 	Showreel(ShowreelPlan plan, Path output, int fps, int crf, String ffmpeg, LocalTime timeOfDay, String title,
 			String tagline, String url, boolean benchmark, PrintStream log) {
+		this(plan, output, fps, crf, ffmpeg, timeOfDay, title, tagline, url, false, false, benchmark, log);
+	}
+
+	Showreel(ShowreelPlan plan, Path output, int fps, int crf, String ffmpeg, LocalTime timeOfDay, String title,
+			String tagline, String url, boolean noCards, boolean noOverlays, boolean benchmark, PrintStream log) {
 		this.plan = plan;
 		this.output = output;
 		this.fps = fps;
@@ -110,6 +116,8 @@ final class Showreel {
 		this.title = title;
 		this.tagline = tagline;
 		this.url = url;
+		this.noCards = noCards || noOverlays;
+		this.noOverlays = noOverlays;
 		this.benchmark = benchmark;
 		this.log = log;
 		this.totalFrames = (int) Math.round(plan.length() * fps);
@@ -373,6 +381,7 @@ final class Showreel {
 		ShotType type = switch (beat.shot()) {
 		case AERIAL -> ShotType.AERIAL;
 		case HERO -> ShotType.IDLE_HERO;
+		case ORBIT -> ShotType.IDLE_ORBIT;
 		case FLY_BY -> ShotType.IDLE_FLY_BY;
 		case SCENIC -> beat.backdrop() != null ? ShotType.SCENIC : ShotType.IDLE_HERO;
 		case TACTICAL -> ShotType.CONTEXT_WIDE;
@@ -408,20 +417,24 @@ final class Showreel {
 		overlay.setFlash(beat.entry() == ShowreelPlan.Entry.FLASH
 				? 0.85f * (float) Math.pow(Math.max(0, 1 - local / 0.5), 1.6) : 0);
 
-		switch (beat.card()) {
-		case TITLE -> overlay.showCard(false, smooth(
-				(float) Math.min(ramp(local, 1.4, 2.6), 1 - ramp(local, beat.seconds() - 2.2, beat.seconds() - 1.0))));
-		case END -> overlay.showCard(true, smooth((float) ramp(local, 1.0, 2.2)));
-		case NONE -> overlay.showCard(null, 0);
+		if (noCards) {
+			overlay.showCard(null, 0);
+		} else {
+			switch (beat.card()) {
+			case TITLE -> overlay.showCard(false, smooth((float) Math.min(ramp(local, 1.4, 2.6),
+					1 - ramp(local, beat.seconds() - 2.2, beat.seconds() - 1.0))));
+			case END -> overlay.showCard(true, smooth((float) ramp(local, 1.0, 2.2)));
+			case NONE -> overlay.showCard(null, 0);
+			}
 		}
 
-		if (beat.caption() != null && beat.seconds() >= 2.5) {
+		if (!noOverlays && beat.caption() != null && beat.seconds() >= 2.5) {
 			double in = ramp(local, 0.35, 0.8), out = 1 - ramp(local, beat.seconds() - 0.45, beat.seconds() - 0.1);
 			overlay.showCaption(beat.caption(), smooth((float) Math.min(in, out)), (float) ramp(local, 0.35, 1.0));
 		} else {
 			overlay.showCaption(null, 0, 0);
 		}
-		double speed = beat.shot() == ShowreelPlan.Shot.TACTICAL ? beat.speedAt(local) : 0;
+		double speed = (!noOverlays && beat.shot() == ShowreelPlan.Shot.TACTICAL) ? beat.speedAt(local) : 0;
 		overlay.showSpeed(speed,
 				(float) Math.min(ramp(local, 0, 0.25), 1 - ramp(local, beat.seconds() - 0.15, beat.seconds())));
 	}
@@ -540,7 +553,7 @@ final class Showreel {
 			return;
 		if (options.benchmark) {
 			var showreel = new Showreel(plan, options.out, options.fps, options.crf, null, options.time, options.title,
-					options.tagline, options.url, true, console);
+					options.tagline, options.url, options.noCards, options.noOverlays, true, console);
 			SubmarineScene3D.startShowreel(candidate.replay(), showreel, options.width, options.height);
 			return;
 		}
@@ -558,7 +571,7 @@ final class Showreel {
 					options.fps, target.resolve("frame-%05d.png"), options.crf, options.out);
 		}
 		var showreel = new Showreel(plan, target, options.fps, options.crf, ffmpeg, options.time, options.title,
-				options.tagline, options.url, console);
+				options.tagline, options.url, options.noCards, options.noOverlays, false, console);
 		SubmarineScene3D.startShowreel(candidate.replay(), showreel, options.width, options.height);
 	}
 
@@ -574,6 +587,7 @@ final class Showreel {
 		String tagline = ShowreelOverlay.DEFAULT_TAGLINE;
 		String url = URL;
 		LocalTime time = LocalTime.of(15, 0);
+		boolean noCards, noOverlays;
 		boolean planOnly, benchmark;
 
 		static Options parse(String[] args) {
@@ -602,6 +616,11 @@ final class Showreel {
 				case "--title" -> o.title = args[++i];
 				case "--tagline" -> o.tagline = args[++i];
 				case "--url" -> o.url = args[++i];
+				case "--no-cards" -> o.noCards = true;
+				case "--no-overlays" -> {
+					o.noCards = true;
+					o.noOverlays = true;
+				}
 				case "--plan-only" -> o.planOnly = true;
 				case "--benchmark" -> o.benchmark = true;
 				case "--help", "-h" -> {
@@ -641,6 +660,8 @@ final class Showreel {
 			  --title TEXT      title card heading (default SEAROBOTS)
 			  --tagline TEXT    title card subtitle (default AUTONOMOUS UNDERWATER COMBAT)
 			  --url TEXT        end card URL (default github.com/thegreystone/searobots)
+			  --no-cards        omit the centered title and end cards
+			  --no-overlays     omit cards, lower-third captions, and speed badges (clean background video)
 			  --ffmpeg PATH     ffmpeg executable
 			  --frames DIR      write PNG frames instead of a video
 			  --plan-only       scout and plan, print the plan, render nothing

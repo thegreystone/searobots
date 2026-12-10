@@ -56,6 +56,8 @@ public final class ShowreelPlan {
 		AERIAL,
 		/** Bow-quarter pass along a submarine. */
 		HERO,
+		/** Orbit dipping beneath a submarine's keel into sunlit water, godrays and caustics. */
+		ORBIT,
 		/** A submarine sliding past a static camera. */
 		FLY_BY,
 		/** A submarine in front of a cliff or ridge (backdrop: the feature). */
@@ -198,11 +200,14 @@ public final class ShowreelPlan {
 	 * launches, hits and kill as they happen, and an outro.
 	 */
 	public static ShowreelPlan create(MatchIndex index, long seed, double targetSeconds, LocalTime timeOfDay) {
-		// Optional beats go one at a time when the film runs long: the scenic pass first, then the
-		// counter-fire
+		// Optional beats go one at a time when the film runs long, keeping the sunlit under-keel
+		// godray orbit ahead of secondary cliff passes, pre-launch stalk, and counter-fire.
+		boolean[][] options = {{true, true, true, true}, {true, false, true, true}, {true, false, true, false},
+				{true, false, false, true}, {true, false, false, false}, {false, true, false, false},
+				{false, false, false, false}};
 		Plan plan = null;
-		for (boolean[] optional : new boolean[][] {{true, true}, {false, true}, {true, false}, {false, false}}) {
-			plan = new Planner(index, timeOfDay).plan(optional[0], optional[1]);
+		for (boolean[] opt : options) {
+			plan = new Planner(index, timeOfDay).plan(opt[0], opt[1], opt[2], opt[3]);
 			if (plan.length() <= targetSeconds + 3)
 				break;
 		}
@@ -270,7 +275,7 @@ public final class ShowreelPlan {
 					true, start * k <= 2, null, null));
 		}
 
-		Plan plan(boolean scenicPass, boolean counterFire) {
+		Plan plan(boolean sunlitOrbit, boolean scenicPass, boolean counterFire, boolean stalkBeat) {
 			var subs = index.submarineIds();
 			int first = subs.isEmpty() ? 0 : subs.getFirst();
 			var launches = index.events(Kind.LAUNCH);
@@ -295,30 +300,43 @@ public final class ShowreelPlan {
 			long climaxTick = climax != null ? climax.tick() : index.endTick() - ticks(10);
 			final long climaxAt = climaxTick;
 			Event firstHit = hits.stream().filter(h -> h.tick() < climaxAt - ticks(14)).findFirst().orElse(null);
+			boolean twoStrikes = firstHit != null;
 
-			// ── Introductions: each submarine where its scenery is best, before the shooting starts ──
+			// ── Introductions: each submarine where its scenery & sunlit water read best ──
 			var windows = new ArrayList<>(index.scenicWindows(0.55, ticks(4)));
 			windows.sort(Comparator.comparingDouble(this::scenicRank).reversed());
+			var sunlit = sunElev > 0.12 ? index.sunlitWindows(0.34, ticks(4.5)) : List.<ScenicWindow> of();
 			long introCutoff = firstLaunch - ticks(50);
 			ScenicWindow winA = null, winB = null;
 			for (var w : windows) { // best first
-				if (w.peakTick() > introCutoff || w.peakTick() < ticks(12))
+				long bestTick = bestIntroTick(w, introCutoff);
+				if (bestTick < 0)
 					continue;
 				if (winA == null)
 					winA = w;
 				else if (winB == null && w.subId() != winA.subId())
 					winB = w;
 			}
-			if (winA != null && winB != null && winB.peakTick() < winA.peakTick()) {
+			long peakA = winA != null ? bestIntroTick(winA, introCutoff) : -1;
+			long peakB = winB != null ? bestIntroTick(winB, introCutoff) : -1;
+			if (winA != null && winB != null && peakB < peakA) {
 				var t = winA;
 				winA = winB;
 				winB = t;
+				long tp = peakA;
+				peakA = peakB;
+				peakB = tp;
 			}
 			int subA = winA != null ? winA.subId() : first, subB = -1;
 			for (int id : subs)
 				if (id != subA && subB < 0)
 					subB = id;
-			long introA = winA != null ? Math.max(ticks(12), winA.peakTick() - ticks(2)) : ticks(15);
+			long introA = peakA >= 0 ? Math.max(ticks(12), peakA - ticks(2)) : ticks(15);
+
+			long launchShot = firstLaunch - ticks(0.4);
+			long estHuntStart = introA + ticks(12);
+			boolean hasMidSunlit = sunlitOrbit
+					&& findSunlitMoment(sunlit, estHuntStart + ticks(16), launchShot - ticks(9)) != null;
 
 			// Opening: aerial towards the island nearest the first submarine, title over it; the
 			// simulation runs on unseen until the dive reaches the submarine
@@ -335,65 +353,126 @@ public final class ShowreelPlan {
 			if (subB >= 0) {
 				long introB = cursor + ticks(1);
 				Shot shotB = Shot.HERO;
+				double introSeconds = 4.5;
 				double[] featureB = null;
-				if (winB != null && winB.peakTick() - ticks(2) > cursor) {
-					introB = winB.peakTick() - ticks(2);
+				if (winB != null && peakB - ticks(2) > cursor) {
+					introB = peakB - ticks(2);
 					shotB = Shot.SCENIC;
 					featureB = feature(subB, introB, winB.featureBearing());
+				} else if (sunlitOrbit && !hasMidSunlit && sunElev > 0.12) {
+					var sB = index.sampleAt(subB, introB);
+					if (sB != null && sB.z() >= -160 && sB.scenery().clearance() >= 24) {
+						shotB = Shot.ORBIT;
+						introSeconds = 5.4;
+					}
 				}
-				var b = beat("intro " + index.name(subB), shotB, subB, -1, 4.5, introB, 1, Entry.CUT,
+				var b = beat("intro " + index.name(subB), shotB, subB, -1, introSeconds, introB, 1, Entry.CUT,
 						introCaption(subB));
 				add(new Beat(b.label(), b.shot(), b.subject(), b.secondary(), b.seconds(), b.fromTick(), 1, 1,
 						b.entry(), b.card(), b.caption(), false, false, null, featureB));
 			}
 
-			// ── The hunt: time-lapse, with a scenic pass and a sonar ping in real time ──
+			// ── The hunt: time-lapse, with a sonar ping and a sunlit godray orbit or scenic pass ──
 			// A launch shot opens just before the tube door does; the weapon clears the bow about three
 			// seconds later (door, then sliding out of the tube) and its motor starts
-			long launchShot = firstLaunch - ticks(0.4);
 			String huntCaption = "THE HUNT|passive sonar · target motion analysis";
+			SunlitMoment sunMoment = sunlitOrbit ? findSunlitMoment(sunlit, cursor + ticks(16), launchShot - ticks(9))
+					: null;
 			ScenicWindow mid = null;
-			if (scenicPass)
+			if (scenicPass) {
 				for (var w : windows)
 					if (w.startTick() > cursor + ticks(25) && w.endTick() < launchShot - ticks(25)
-							&& w.peakScore() >= 0.58) {
+							&& w.peakScore() >= 0.58
+							&& (sunMoment == null || w.endTick() < sunMoment.startTick - ticks(20)
+									|| w.startTick() > sunMoment.endTick + ticks(20))) {
 						mid = w;
 						break;
 					}
+			}
+			long firstBeautyStart = sunMoment != null && mid != null
+					? Math.min(sunMoment.startTick, Math.max(mid.startTick(), mid.peakTick() - ticks(2)))
+					: sunMoment != null ? sunMoment.startTick
+							: mid != null ? Math.max(mid.startTick(), mid.peakTick() - ticks(2)) : -1;
+			long lastBeautyEnd = sunMoment != null && mid != null ? Math.max(sunMoment.endTick, mid.endTick())
+					: sunMoment != null ? sunMoment.endTick : mid != null ? mid.endTick() : -1;
+
 			// A ping: the time-lapse slows as one goes out, and the pulse is followed in slow
 			// motion
-			final long pingFrom = cursor + ticks(40), pingTo = launchShot - ticks(70);
-			final ScenicWindow scenic = mid;
+			final long pingFrom = cursor + ticks(35), pingTo = launchShot - ticks(65);
+			final SunlitMoment sunRef = sunMoment;
+			final ScenicWindow midRef = mid;
 			var ping = index.events(Kind.PING).stream()
 					.filter(p -> p.tick() >= pingFrom && p.tick() <= pingTo
-							&& (scenic == null || p.tick() < scenic.startTick() - ticks(20)
-									|| p.tick() > scenic.endTick() + ticks(20)))
+							&& (sunRef == null || p.tick() < sunRef.startTick - ticks(18)
+									|| p.tick() > sunRef.endTick + ticks(18))
+							&& (midRef == null || p.tick() < midRef.startTick() - ticks(18)
+									|| p.tick() > midRef.endTick() + ticks(18)))
 					.max(Comparator.comparingDouble(p -> -Math.abs(p.z() + 48.0))).orElse(null);
-			if (ping != null && (mid == null || ping.tick() < mid.startTick())) {
+			if (ping != null && (firstBeautyStart < 0 || ping.tick() < firstBeautyStart)) {
 				sonar(ping, huntCaption);
 				huntCaption = null;
 			}
-			if (mid != null) {
+			boolean scenicFirst = mid != null && (sunMoment == null
+					|| Math.max(mid.startTick(), mid.peakTick() - ticks(2)) < sunMoment.startTick);
+			if (scenicFirst) {
 				long scenicStart = Math.max(mid.startTick(), mid.peakTick() - ticks(2));
-				timelapse("hunt", scenicStart, clampSeconds(scenicStart - cursor, 45, 3, 6), false, huntCaption);
-				add(new Beat("scenic " + index.name(mid.subId()), Shot.SCENIC, mid.subId(), -1, 4.5, scenicStart, 1, 1,
-						Entry.CUT, Card.NONE, null, false, false, null,
-						feature(mid.subId(), scenicStart, mid.featureBearing())));
+				if (scenicStart >= cursor + ticks(3)) {
+					timelapse("hunt", scenicStart, clampSeconds(scenicStart - cursor, 45, 3, 6), false, huntCaption);
+					add(new Beat("scenic " + index.name(mid.subId()), Shot.SCENIC, mid.subId(), -1, 4.5, scenicStart, 1,
+							1, Entry.CUT, Card.NONE, null, false, false, null,
+							feature(mid.subId(), scenicStart, mid.featureBearing())));
+					huntCaption = null;
+				}
+				if (ping != null && ping.tick() > mid.endTick()
+						&& (sunMoment == null || ping.tick() < sunMoment.startTick)) {
+					sonar(ping, huntCaption);
+					huntCaption = null;
+				}
+			}
+			if (sunMoment != null && sunMoment.startTick >= cursor + ticks(3)) {
+				timelapse("hunt", sunMoment.startTick, clampSeconds(sunMoment.startTick - cursor, 45, 2.5, 5.0), false,
+						huntCaption);
+				add(beat("sunlit " + index.name(sunMoment.subId), Shot.ORBIT, sunMoment.subId, -1, 5.8,
+						sunMoment.startTick, 1, Entry.CUT, null));
 				huntCaption = null;
-				if (ping != null && ping.tick() > mid.endTick()) {
+				if (ping != null && ping.tick() > sunMoment.endTick && (scenicFirst || mid == null
+						|| ping.tick() < Math.max(mid.startTick(), mid.peakTick() - ticks(2)))) {
 					sonar(ping, null);
 				}
 			}
-			timelapse("closing in", launchShot, clampSeconds(launchShot - cursor, 40, 2.5, 6), true, huntCaption);
-
+			if (!scenicFirst && mid != null) {
+				long scenicStart = Math.max(mid.startTick(), mid.peakTick() - ticks(2));
+				if (scenicStart >= cursor + ticks(3)) {
+					timelapse("hunt", scenicStart, clampSeconds(scenicStart - cursor, 45, 3, 6), false, huntCaption);
+					add(new Beat("scenic " + index.name(mid.subId()), Shot.SCENIC, mid.subId(), -1, 4.5, scenicStart, 1,
+							1, Entry.CUT, Card.NONE, null, false, false, null,
+							feature(mid.subId(), scenicStart, mid.featureBearing())));
+					huntCaption = null;
+				}
+				if (ping != null && ping.tick() > lastBeautyEnd) {
+					sonar(ping, null);
+				}
+			}
 			if (launches.isEmpty()) {
+				timelapse("closing in", launchShot, clampSeconds(launchShot - cursor, 40, 2.5, 6), true, huntCaption);
 				outro(surfaceAbove(subA, cursor));
 				return new Plan(beats);
 			}
 
-			// ── First salvo ──
+			// ── Pre-launch suspense ("target lock"): slip behind the hunter's sail looking downrange
+			// toward its prey in real time right before the torpedo tube doors slide open ──
 			var opening = launches.getFirst();
 			int shooter = opening.other();
+			int targetSub = subs.stream().filter(id -> id != shooter).findFirst().orElse(-1);
+			long stalkLead = (stalkBeat && targetSub >= 0 && launchShot - cursor >= ticks(5.5)) ? ticks(2.4) : 0;
+			long closeUntil = launchShot - stalkLead;
+			timelapse("closing in", closeUntil, clampSeconds(closeUntil - cursor, 40, 2.5, twoStrikes ? 4.2 : 6.0),
+					true, huntCaption);
+			if (stalkLead > 0 && closeUntil >= cursor) {
+				add(beat("target lock", Shot.HERO, shooter, targetSub, 2.4, closeUntil, 1, Entry.CUT, null));
+			}
+
+			// ── First salvo ──
 			long salvo = launches.stream().filter(l -> l.other() == shooter && l.tick() - opening.tick() < ticks(15))
 					.count();
 			add(beat("launch", Shot.LAUNCH, shooter, opening.subject(), 5.2, launchShot, 1, Entry.CUT,
@@ -410,7 +489,8 @@ public final class ShowreelPlan {
 				if (counter.isPresent()) {
 					var c = counter.get();
 					long at = c.tick() - ticks(0.4);
-					timelapse("torpedoes running", at, clampSeconds(at - cursor, 25, 2, 4), true, null);
+					timelapse("torpedoes running", at, clampSeconds(at - cursor, 25, 2, twoStrikes ? 3.2 : 4.0), true,
+							null);
 					if (at >= cursor)
 						add(beat("counter-fire", Shot.LAUNCH, c.other(), c.subject(), 4.6, at, 1, Entry.CUT,
 								index.name(c.other()).toUpperCase(Locale.ROOT) + " RETURNS FIRE|"));
@@ -419,7 +499,7 @@ public final class ShowreelPlan {
 
 			// ── First hit, short of the kill ──
 			if (firstHit != null)
-				strike(firstHit, false, null, Long.MAX_VALUE);
+				strike(firstHit, false, null, Long.MAX_VALUE, twoStrikes);
 
 			// ── Climax ──
 			if (climax != null) {
@@ -443,11 +523,11 @@ public final class ShowreelPlan {
 					long run = impactFrom(finalBlow.tick(), true);
 					holdUntil = run >= firstBlastEnd ? run : Math.max(firstBlastEnd, finalBlow.tick());
 				}
-				strike(climax, killing, caption, holdUntil);
+				strike(climax, killing, caption, holdUntil, false);
 				if (second != null) {
 					String last = index.name(second.subject()).toUpperCase(Locale.ROOT) + " DESTROYED|no survivors";
 					if (finalBlow != null && impactFrom(finalBlow.tick(), true) >= cursor) {
-						strike(finalBlow, true, last, Long.MAX_VALUE);
+						strike(finalBlow, true, last, Long.MAX_VALUE, false);
 					} else {
 						if (finalBlow != null && finalBlow.tick() >= cursor)
 							add(blastBeat(finalBlow, true, null));
@@ -466,12 +546,61 @@ public final class ShowreelPlan {
 			return s != null ? new double[] {s.x(), s.y(), 0} : new double[] {0, 0, 0};
 		}
 
+		record SunlitMoment(int subId, long startTick, long endTick, double score) {
+		}
+
+		long bestIntroTick(ScenicWindow w, long introCutoff) {
+			long lo = Math.max(ticks(12), w.startTick());
+			long hi = Math.min(introCutoff, w.endTick());
+			if (hi < lo)
+				return w.peakTick() >= ticks(12) && w.peakTick() <= introCutoff ? w.peakTick() : -1;
+			if (sunElev <= 0.12)
+				return Math.max(lo, Math.min(hi, w.peakTick()));
+			long bestTick = Math.max(lo, Math.min(hi, w.peakTick()));
+			double best = -1;
+			for (var s : index.samples(w.subId())) {
+				if (s.tick() < lo || s.tick() > hi || !s.alive())
+					continue;
+				double score = s.scenery().score() + 0.36 * MatchIndex.sunlitScore(s);
+				if (score > best) {
+					best = score;
+					bestTick = s.tick();
+				}
+			}
+			return bestTick;
+		}
+
+		SunlitMoment findSunlitMoment(List<ScenicWindow> sunlit, long fromTick, long toTick) {
+			double durationSeconds = 5.8;
+			long span = ticks(durationSeconds);
+			SunlitMoment best = null;
+			for (var w : sunlit) {
+				long lo = Math.max(fromTick, w.startTick());
+				long hi = Math.min(toTick - span, w.endTick() - span);
+				if (hi < lo)
+					continue;
+				for (var s : index.samples(w.subId())) {
+					long candStart = s.tick() - ticks(2.4);
+					if (candStart < lo || candStart > hi)
+						continue;
+					var endSample = index.sampleAt(w.subId(), candStart + span);
+					if (endSample == null || !endSample.alive() || endSample.z() > -12.0)
+						continue;
+					double score = 0.65 * MatchIndex.sunlitScore(s) + 0.35 * w.peakScore();
+					if (best == null || score > best.score) {
+						best = new SunlitMoment(w.subId(), candStart, candStart + span, score);
+					}
+				}
+			}
+			return best;
+		}
+
 		double scenicRank(ScenicWindow w) {
 			var s = index.sampleAt(w.subId(), w.peakTick());
 			if (s == null || sunElev <= 0.1)
 				return w.peakScore();
-			double photic = Math.max(0, Math.min(1, (s.z() + 210) / 160));
-			return w.peakScore() + 0.12 * photic;
+			double photic = Math.max(0, Math.min(1, (s.z() + 215) / 165));
+			return w.peakScore() + 0.28 * photic;
 		}
 
 		/**
@@ -491,7 +620,7 @@ public final class ShowreelPlan {
 		 * A torpedo strike: time-lapse up to it, the run in, the approach slowing to slow motion,
 		 * the blast on a flash, and, if it kills, the sinking, ending by {@code holdUntil}.
 		 */
-		void strike(Event detonation, boolean kill, String sinkCaption, long holdUntil) {
+		void strike(Event detonation, boolean kill, String sinkCaption, long holdUntil, boolean compactLeadIn) {
 			int torpedo = detonation.subject(), target = detonation.other();
 			long blast = detonation.tick();
 			// Over the weapon's shoulder into slow motion, landing on the detonation tick
@@ -502,7 +631,7 @@ public final class ShowreelPlan {
 			boolean lead = leadFrom > cursor + ticks(1);
 			long approach = lead ? leadFrom : impactFrom;
 			timelapse(kill ? "final approach" : "torpedoes running", approach,
-					clampSeconds(approach - cursor, 30, 2.5, 5), true, null);
+					clampSeconds(approach - cursor, 30, 2.2, compactLeadIn ? 3.4 : 5.0), true, null);
 			if (impactFrom < cursor)
 				return; // already past it
 			if (lead && leadFrom >= cursor)

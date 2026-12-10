@@ -68,4 +68,17 @@ class ShowreelBrandingTest {
 		assertEquals(2560, options.width);
 		assertEquals(1440, options.height);
 	}
+
+	@Test
+	void cardlessAndCleanBackgroundFlagsParseCleanly() {
+		var noCards = Showreel.Options.parse(new String[] {"--seed", "574e4f1ec676d60a", "--no-cards"});
+		assertNotNull(noCards);
+		assertTrue(noCards.noCards);
+		assertFalse(noCards.noOverlays);
+
+		var clean = Showreel.Options.parse(new String[] {"--seed", "574e4f1ec676d60a", "--no-overlays"});
+		assertNotNull(clean);
+		assertTrue(clean.noCards);
+		assertTrue(clean.noOverlays);
+	}
 }

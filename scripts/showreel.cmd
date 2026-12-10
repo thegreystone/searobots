@@ -220,6 +220,8 @@ echo   --time HH:MM      time of day for the light (default 15:00)
 echo   --title TEXT      title card heading (default SEAROBOTS)
 echo   --tagline TEXT    title card subtitle (default AUTONOMOUS UNDERWATER COMBAT)
 echo   --url TEXT        end card URL (default github.com/thegreystone/searobots)
+echo   --no-cards        omit the centered title and end cards
+echo   --no-overlays     omit cards, lower-third captions, and speed badges (clean background video)
 echo   --ffmpeg PATH     ffmpeg executable
 echo   --frames DIR      write PNG frames instead of a video
 echo   --plan-only       scout and plan, print the plan, render nothing

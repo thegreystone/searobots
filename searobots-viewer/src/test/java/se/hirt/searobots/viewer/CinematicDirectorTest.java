@@ -37,7 +37,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import se.hirt.searobots.api.FiringSolution;
 import se.hirt.searobots.api.Pose;
+import se.hirt.searobots.api.TerrainMap;
 import se.hirt.searobots.api.Velocity;
 import se.hirt.searobots.engine.SubmarineSnapshot;
 import se.hirt.searobots.engine.TorpedoSnapshot;
@@ -49,6 +51,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Regressions for readable tactical coverage during continuous action. */
@@ -309,6 +312,327 @@ class CinematicDirectorTest {
 		}
 	}
 
+	@ParameterizedTest
+	@CsvSource({"1920,960", "1920,1080", "1440,1080", "1080,1920"})
+	void firstDiveAfterOpeningOrbitsBeneathSubmarineLookingUpTowardsSun(int width, int height) throws Exception {
+		Scene scene = new Scene(width, height);
+		Vector3f sunDir = new Vector3f(0.68f, -0.70f, 0.15f).normalizeLocal();
+		scene.director.setSunDirection(sunDir);
+		Node sub = scene.subNodes.get(1);
+		sub.setLocalTranslation(-600f, -32f, 200f);
+
+		// Step past the 12 s opening fly-around and the 2 s slow-descent dive into the first orbit.
+		for (int frame = 0; frame < (int) (14.6f * 60); frame++)
+			scene.step(1f / 60f);
+
+		assertEquals("Orbit", scene.director.currentShotLabel());
+		assertEquals(CinematicDirector.OrbitIntent.UNDER_KEEL_SUN_ORBIT, scene.director.currentOrbitIntent());
+		assertTrue(scene.position.y < sub.getLocalTranslation().y - 12f,
+				"First underwater orbit should view from well below the submarine: camY=" + scene.position.y);
+		assertTrue(scene.look.y > sub.getLocalTranslation().y + 3f,
+				"First underwater orbit should tilt upward toward Snell's window and the sun");
+
+		Vector3f towardSunXZ = new Vector3f(-sunDir.x, 0f, -sunDir.z).normalizeLocal();
+		Vector3f viewXZ = scene.look.subtract(scene.position).setY(0f).normalizeLocal();
+		assertTrue(viewXZ.dot(towardSunXZ) > 0.15f,
+				"Under-keel orbit should look generally toward the sun azimuth: dot=" + viewXZ.dot(towardSunXZ));
+
+		for (int frame = 0; frame < 6 * 60 && "Orbit".equals(scene.director.currentShotLabel()); frame++) {
+			assertTrue(hullFits(scene.camera, sub), "Submarine clipped during first under-keel sun orbit at frame "
+					+ frame + " in " + width + "x" + height);
+			scene.step(1f / 60f);
+		}
+	}
+
+	@Test
+	void scriptedShowreelDescentIntroOpensFromUnderKeelIntoSnellsWindow() throws Exception {
+		Scene scene = new Scene(1920, 960);
+		Vector3f sunDir = new Vector3f(-0.65f, -0.72f, 0.22f).normalizeLocal();
+		scene.director.setSunDirection(sunDir);
+		scene.director.setScripted(true);
+		scene.director.reseed(0x574e4f1ec676d60aL);
+		Node sub = scene.subNodes.get(1);
+		sub.setLocalTranslation(120f, -38f, -80f);
+
+		scene.director.cue(CinematicDirector.ShotType.AERIAL, 1, -1, 8.5f, CinematicDirector.TransitionType.HARD_CUT,
+				new Vector3f(120f, 0f, -80f), new Vector3f(800f, 180f, -600f));
+		for (int f = 0; f < (int) (8.5f * 60); f++)
+			scene.step(1f / 60f);
+
+		scene.director.cue(CinematicDirector.ShotType.IDLE_HERO, 1, -1, 5.0f,
+				CinematicDirector.TransitionType.SLOW_DESCENT, null, null);
+		assertEquals(CinematicDirector.HeroIntent.DESCENT_SNELL_SILHOUETTE, scene.director.currentHeroIntent());
+
+		// Advance past the 2.0 s dive spline to inspect the opening underwater hero composition.
+		for (int f = 0; f < (int) (2.25f * 60); f++)
+			scene.step(1f / 60f);
+
+		assertTrue(scene.position.y < sub.getLocalTranslation().y - 14f,
+				"Showreel intro dive should scoop well beneath the submarine: camY=" + scene.position.y);
+		assertTrue(scene.look.y > sub.getLocalTranslation().y + 4f,
+				"Showreel intro dive should look upward past the sail toward Snell's window");
+		for (int f = 0; f < (int) (2.6f * 60); f++) {
+			assertTrue(hullFits(scene.camera, sub), "Submarine clipped during scripted intro hero pass at frame " + f);
+			scene.step(1f / 60f);
+		}
+	}
+
+	@Test
+	void idleDirectorPicksVariedCompositionsAndRespectsShallowSeabedClearance() throws Exception {
+		Scene scene = new Scene(1920, 1080);
+		scene.director.setSunDirection(new Vector3f(0.60f, -0.76f, 0.24f).normalizeLocal());
+		scene.director.reseed(42L);
+		scene.subNodes.get(1).setLocalTranslation(-800f, -35f, 0f);
+		scene.subNodes.get(2).setLocalTranslation(800f, -45f, 0f);
+
+		List<String> signatures = new ArrayList<>();
+		String prevLabel = "";
+		int prevSubject = -1;
+		for (int frame = 0; frame < 95 * 60 && signatures.size() < 5; frame++) {
+			scene.step(1f / 60f);
+			String label = scene.director.currentShotLabel();
+			if ("Opening".equals(label) || OVERVIEW.equals(label))
+				continue;
+			if (!label.equals(prevLabel) || scene.trackedId != prevSubject) {
+				String intent = switch (label) {
+				case "Orbit" -> "ORBIT:" + scene.director.currentOrbitIntent();
+				case "Bow-quarter Pass" -> "HERO:" + scene.director.currentHeroIntent();
+				case "Fly-by" -> "FLYBY:" + scene.director.currentFlyByIntent();
+				default -> label;
+				};
+				if (!signatures.isEmpty()) {
+					assertNotEquals(signatures.getLast(), intent,
+							"Director should not repeat the exact same shot composition back-to-back: " + signatures);
+				}
+				signatures.add(intent);
+				prevLabel = label;
+				prevSubject = scene.trackedId;
+			}
+		}
+		assertTrue(signatures.stream().distinct().count() >= 3,
+				"Expected at least 3 distinct intentional compositions across 5 passes, got: " + signatures);
+
+		// Every new OrbitIntent and HeroIntent must keep the hull fully inside the viewport.
+		var orbitField = CinematicDirector.class.getDeclaredField("orbitIntent");
+		orbitField.setAccessible(true);
+		for (var intent : CinematicDirector.OrbitIntent.values()) {
+			orbitField.set(scene.director, intent);
+			for (float progress : new float[] {0f, 0.25f, 0.5f, 0.75f, 1f}) {
+				frameCloseShot(scene, CinematicDirector.ShotType.IDLE_ORBIT, progress, 1f, scene.submarines());
+				assertTrue(hullFits(scene.camera, scene.subNodes.get(1)),
+						"Hull clipped in OrbitIntent." + intent + " at progress=" + progress);
+			}
+		}
+		var heroField = CinematicDirector.class.getDeclaredField("heroIntent");
+		heroField.setAccessible(true);
+		for (var intent : CinematicDirector.HeroIntent.values()) {
+			heroField.set(scene.director, intent);
+			for (float progress : new float[] {0f, 0.25f, 0.5f, 0.75f, 1f}) {
+				frameCloseShot(scene, CinematicDirector.ShotType.IDLE_HERO, progress, 1f, scene.submarines());
+				assertTrue(hullFits(scene.camera, scene.subNodes.get(1)),
+						"Hull clipped in HeroIntent." + intent + " at progress=" + progress);
+			}
+		}
+
+		// Over a shallow -42 m shoal (sub at -32 m -> only 10 m keel clearance everywhere), under-keel
+		// Snell shots must not be picked.
+		TerrainMap shallowShoal = new TerrainMap(new double[] {-42, -42, -42, -42}, 2, 2, -2000, -2000, 4000);
+		CinematicDirector shoalDirector = new CinematicDirector(scene::submarines, scene::torpedoes, scene.subNodes,
+				scene.torpedoNodes, shallowShoal, scene.camera);
+		shoalDirector.setSunDirection(new Vector3f(0.60f, -0.76f, 0.24f).normalizeLocal());
+		shoalDirector.setScripted(true);
+		shoalDirector.cue(CinematicDirector.ShotType.IDLE_ORBIT, 1, -1, 8f,
+				CinematicDirector.TransitionType.SLOW_DESCENT, null, null);
+		assertNotEquals(CinematicDirector.OrbitIntent.UNDER_KEEL_SUN_ORBIT, shoalDirector.currentOrbitIntent(),
+				"Shallow seabed directly beneath keel should avoid under-keel orbit");
+	}
+
+	@Test
+	void stageAxisPlacesConvergingSubmarinesInOppositeScreenDirections() throws Exception {
+		Scene scene = new Scene(1920, 1080);
+		scene.subNodes.put(1, node(new Vector3f(-650, -215, 0), FastMath.HALF_PI));
+		scene.subNodes.put(2, node(new Vector3f(650, -215, 0), 3f * FastMath.HALF_PI));
+		scene.director.setSunDirection(new Vector3f(0.55f, -0.78f, 0.30f).normalizeLocal());
+		scene.director.setScripted(true);
+		scene.director.reseed(7L);
+
+		// Consume initial first-dive state, then compare standard midpoint orbit framing on each sub.
+		scene.director.cue(CinematicDirector.ShotType.IDLE_FLY_BY, 1, -1, 4f, CinematicDirector.TransitionType.HARD_CUT,
+				null, null);
+		scene.step(1f / 60f);
+
+		scene.director.cue(CinematicDirector.ShotType.IDLE_ORBIT, 1, -1, 8f, CinematicDirector.TransitionType.HARD_CUT,
+				null, null);
+		for (int i = 0; i < 4 * 60; i++)
+			scene.step(1f / 60f);
+		float travel1 = horizontalHullScreenDirection(scene.camera, scene.subNodes.get(1));
+
+		scene.director.cue(CinematicDirector.ShotType.IDLE_ORBIT, 2, -1, 8f, CinematicDirector.TransitionType.HARD_CUT,
+				null, null);
+		for (int i = 0; i < 4 * 60; i++)
+			scene.step(1f / 60f);
+		float travel2 = horizontalHullScreenDirection(scene.camera, scene.subNodes.get(2));
+
+		assertTrue(Math.abs(travel1) > 80f && Math.abs(travel2) > 80f,
+				"Expected clear horizontal hull profiles on screen, got travel1=" + travel1 + ", travel2=" + travel2);
+		assertTrue(travel1 * travel2 < 0f,
+				"Converging adversaries across the 180-degree stage line must move in opposite screen directions (travel1="
+						+ travel1 + ", travel2=" + travel2 + ")");
+	}
+
+	@Test
+	void firingSolutionTriggersHunterEyelineFollowedByReverseShotOnPrey() throws Exception {
+		Scene scene = new Scene(1920, 1080);
+		scene.subNodes.put(1, node(new Vector3f(-700, -55, 0), FastMath.HALF_PI));
+		scene.subNodes.put(2, node(new Vector3f(700, -65, 0), 3f * FastMath.HALF_PI));
+		scene.sub1Heading = FastMath.HALF_PI;
+		scene.sub2Heading = 3f * FastMath.HALF_PI;
+		scene.director.setSunDirection(new Vector3f(0.58f, -0.77f, 0.25f).normalizeLocal());
+		scene.director.reseed(19L);
+
+		// Advance past Act I (12s opening flyaround + 4s into first underwater dive so canPreempt is true).
+		for (int i = 0; i < 16 * 60; i++)
+			scene.step(1f / 60f);
+
+		// Submarine 1 acquires a firing solution on Submarine 2 at (700, 0) in sim coords.
+		scene.sub1Solution = new FiringSolution(700.0, 0.0, 1.5 * Math.PI, 6.0, 0.82);
+		scene.step(1f / 60f);
+		assertEquals(1, scene.trackedId, "Target lock should cut to the hunting submarine");
+		assertEquals("Bow-quarter Pass", scene.director.currentShotLabel());
+		assertEquals(CinematicDirector.HeroIntent.HUNTER_EYELINE, scene.director.currentHeroIntent(),
+				"Target lock hero shot should use HUNTER_EYELINE");
+
+		// Let the smooth pan settle and verify the camera looks past Sub 1 downrange toward Sub 2.
+		for (int i = 0; i < 150; i++)
+			scene.step(1f / 60f);
+		Vector3f camDirXZ = scene.look.subtract(scene.position).setY(0f).normalizeLocal();
+		Vector3f toPreyXZ = scene.subNodes.get(2).getLocalTranslation()
+				.subtract(scene.subNodes.get(1).getLocalTranslation()).setY(0f).normalizeLocal();
+		assertTrue(camDirXZ.dot(toPreyXZ) > 0.70f,
+				"Hunter eyeline should aim downrange toward the prey, dot=" + camDirXZ.dot(toPreyXZ));
+
+		// Once the hunter eyeline shot finishes without a launch, the next cut must reverse onto Sub 2.
+		boolean sawReverseOnPrey = false;
+		for (int i = 0; i < 5 * 60; i++) {
+			scene.step(1f / 60f);
+			if (scene.trackedId == 2 && !OVERVIEW.equals(scene.director.currentShotLabel())) {
+				sawReverseOnPrey = true;
+				break;
+			}
+		}
+		assertTrue(sawReverseOnPrey,
+				"Expected shot/reverse-shot continuity to cut directly to hunted Submarine 2 after hunter eyeline");
+
+		// Scripted showreel: a HARD_CUT from TACTICAL ("closing in") into HERO with secondaryId >= 0 ("target lock")
+		// must select HUNTER_EYELINE rather than treating the hard cut as a surface dive.
+		scene.director.setScripted(true);
+		scene.director.reseed(42L);
+		scene.director.cue(CinematicDirector.ShotType.CONTEXT_WIDE, 1, -1, 3f,
+				CinematicDirector.TransitionType.HARD_CUT, null, null);
+		scene.step(1f / 60f);
+		scene.director.cue(CinematicDirector.ShotType.IDLE_HERO, 1, 2, 2.4f, CinematicDirector.TransitionType.HARD_CUT,
+				null, null);
+		assertEquals(CinematicDirector.HeroIntent.HUNTER_EYELINE, scene.director.currentHeroIntent(),
+				"Hard cut from tactical overview to target-lock hero shot must use HUNTER_EYELINE");
+	}
+
+	@Test
+	void activeSonarPingDuringHuntFramesExpandingPulseOrbit() throws Exception {
+		Scene scene = new Scene(1920, 1080);
+		scene.subNodes.put(1, node(new Vector3f(-900, -55, 0), FastMath.HALF_PI));
+		scene.subNodes.put(2, node(new Vector3f(900, -65, 0), 3f * FastMath.HALF_PI));
+		scene.sub1Heading = FastMath.HALF_PI;
+		scene.sub2Heading = 3f * FastMath.HALF_PI;
+		scene.director.reseed(23L);
+
+		for (int i = 0; i < 16 * 60; i++)
+			scene.step(1f / 60f);
+
+		scene.sub2Ping = true;
+		scene.step(1f / 60f);
+		scene.sub2Ping = false;
+		assertEquals("Ping", scene.director.currentShotLabel(),
+				"Active sonar ping during quiet hunt should cut to Ping");
+		assertEquals(2, scene.trackedId);
+
+		// After transition settles, verify the camera actively orbits around Sub 2 rather than sitting static astern.
+		for (int i = 0; i < 75; i++)
+			scene.step(1f / 60f);
+		Vector3f sub2Pos = scene.subNodes.get(2).getLocalTranslation();
+		Vector3f startRel = scene.position.subtract(sub2Pos).setY(0f).normalizeLocal();
+		for (int i = 0; i < 150; i++)
+			scene.step(1f / 60f);
+		Vector3f endRel = scene.position.subtract(sub2Pos).setY(0f).normalizeLocal();
+		assertTrue(startRel.dot(endRel) < 0.94f,
+				"Ping shot should orbit laterally around the pinging submarine to show pulse parallax");
+	}
+
+	@Test
+	void underKeelOrbitDipsBeneathSubmarineIntoGodraysAndReturnsPeriodically() throws Exception {
+		Scene scene = new Scene(1920, 960);
+		Vector3f sunDir = new Vector3f(0.68f, -0.71f, 0.16f).normalizeLocal();
+		scene.director.setSunDirection(sunDir);
+		scene.director.setScripted(true);
+		scene.director.reseed(101L);
+		Node sub = scene.subNodes.get(1);
+		sub.setLocalTranslation(0f, -34f, 0f);
+
+		scene.director.cue(CinematicDirector.ShotType.IDLE_ORBIT, 1, -1, 6.0f,
+				CinematicDirector.TransitionType.HARD_CUT, null, null);
+		assertEquals(CinematicDirector.OrbitIntent.UNDER_KEEL_SUN_ORBIT, scene.director.currentOrbitIntent());
+
+		frameCloseShot(scene, CinematicDirector.ShotType.IDLE_ORBIT, 0f, 1f, scene.submarines());
+		float startY = scene.position.y;
+		assertTrue(startY < sub.getLocalTranslation().y - 12f);
+
+		frameCloseShot(scene, CinematicDirector.ShotType.IDLE_ORBIT, 0.42f, 1f, scene.submarines());
+		float midY = scene.position.y;
+		float upwardSin = scene.look.subtract(scene.position).normalizeLocal().y;
+		assertTrue(midY < startY - 3f,
+				"Orbit should dip deeper beneath the submarine mid-pass: startY=" + startY + ", midY=" + midY);
+		assertTrue(upwardSin > 0.52f,
+				"Mid-orbit beneath the keel should tilt steeply up into Snell's window and godrays: sin=" + upwardSin);
+		assertEquals(0f, scene.camera.getLeft().y, 1e-4f, "Steep upward under-keel gaze must keep horizon level");
+		assertTrue(hullFits(scene.camera, sub));
+
+		frameCloseShot(scene, CinematicDirector.ShotType.IDLE_ORBIT, 1f, 1f, scene.submarines());
+		assertTrue(scene.position.y > scene.look.y,
+				"End of under-keel orbit should crest above the deck to reveal hull caustics");
+		assertTrue(hullFits(scene.camera, sub));
+
+		// Live autonomous director at realistic -90 m patrol depth should revisit UNDER_KEEL_SUN_ORBIT
+		// periodically rather than only on the initial surface dive.
+		Scene live = new Scene(1920, 1080);
+		live.director.setSunDirection(sunDir);
+		live.director.reseed(77L);
+		live.subNodes.get(1).setLocalTranslation(-900f, -90f, 0f);
+		live.subNodes.get(2).setLocalTranslation(900f, -95f, 0f);
+		int underKeelVisits = 0;
+		String lastShotKey = "";
+		for (int frame = 0; frame < 110 * 60; frame++) {
+			live.step(1f / 60f);
+			String key = live.director.currentShotLabel() + ":" + live.trackedId + ":"
+					+ live.director.currentOrbitIntent();
+			if (!key.equals(lastShotKey)) {
+				if ("Orbit".equals(live.director.currentShotLabel())
+						&& live.director.currentOrbitIntent() == CinematicDirector.OrbitIntent.UNDER_KEEL_SUN_ORBIT) {
+					underKeelVisits++;
+				}
+				lastShotKey = key;
+			}
+		}
+		assertTrue(underKeelVisits >= 2,
+				"Expected periodic under-keel sunlit orbits during patrol, got " + underKeelVisits);
+	}
+
+	private static float horizontalHullScreenDirection(Camera camera, Node subNode) {
+		Vector3f bow = subNode.getLocalRotation().mult(new Vector3f(0f, -33f, 0f))
+				.addLocal(subNode.getLocalTranslation());
+		Vector3f stern = subNode.getLocalRotation().mult(new Vector3f(0f, 33f, 0f))
+				.addLocal(subNode.getLocalTranslation());
+		return camera.getScreenCoordinates(bow).x - camera.getScreenCoordinates(stern).x;
+	}
+
 	private static void frameCloseShot(
 		Scene scene, CinematicDirector.ShotType type, float progress, float side, List<SubmarineSnapshot> subjects)
 			throws Exception {
@@ -381,6 +705,10 @@ class CinematicDirectorTest {
 		int nextTorpedoId = 1000;
 		int secondSubHp = 1000;
 		boolean torpedoDetonated;
+		float sub1Heading = 1.1f;
+		float sub2Heading = 3.7f;
+		FiringSolution sub1Solution;
+		boolean sub2Ping;
 
 		Scene(int width, int height) throws Exception {
 			camera = new Camera(width, height);
@@ -412,8 +740,8 @@ class CinematicDirectorTest {
 
 		void aimCamera() {
 			camera.setLocation(position);
-			float downness = Math.abs(look.subtract(position).normalizeLocal().dot(Vector3f.UNIT_Y));
-			camera.lookAt(look, downness > .7f ? new Vector3f(0, 0, -1) : Vector3f.UNIT_Y);
+			float vertical = look.subtract(position).normalizeLocal().dot(Vector3f.UNIT_Y);
+			camera.lookAt(look, (vertical < -.7f || vertical > .995f) ? new Vector3f(0, 0, -1) : Vector3f.UNIT_Y);
 			camera.update();
 		}
 
@@ -427,7 +755,8 @@ class CinematicDirectorTest {
 		}
 
 		List<SubmarineSnapshot> submarines() {
-			return List.of(submarine(1, subNodes.get(1), 1.1f, 1000), submarine(2, subNodes.get(2), 3.7f, secondSubHp));
+			return List.of(submarine(1, subNodes.get(1), sub1Heading, 1000, sub1Solution, false),
+					submarine(2, subNodes.get(2), sub2Heading, secondSubHp, null, sub2Ping));
 		}
 
 		List<TorpedoSnapshot> torpedoes() {
@@ -454,9 +783,10 @@ class CinematicDirectorTest {
 		return Pose.at(p.x, -p.z, p.y, heading);
 	}
 
-	private static SubmarineSnapshot submarine(int id, Node node, float heading, int hp) {
+	private static SubmarineSnapshot submarine(
+		int id, Node node, float heading, int hp, FiringSolution solution, boolean pingRequested) {
 		return new SubmarineSnapshot(id, "Test" + id, "TS", pose(node, heading), Velocity.ZERO, 0, Color.CYAN, false,
-				hp, 0, 0, 0, 0, 0, "", false, 0, List.of(), List.of(), List.of(), null, false);
+				hp, 0, 0, 0, 0, 0, "", pingRequested, 0, List.of(), List.of(), List.of(), solution, false);
 	}
 
 }

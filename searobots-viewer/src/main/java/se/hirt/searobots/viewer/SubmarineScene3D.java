@@ -345,6 +345,10 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 	private CameraMode cameraMode = CameraMode.DIRECTOR;
 
 	// Orbit camera state
+	static final float MAX_ORBIT_ELEVATION = FastMath.HALF_PI - 0.01f;
+	static final float MIN_ISLAND_ORBIT_ELEVATION = -0.2f;
+	static final float MIN_ORBIT_DISTANCE = 5f;
+	static final float SEABED_CAMERA_CLEARANCE = 1.5f;
 	private final Vector3f orbitCenter = new Vector3f();
 	private float orbitAzimuth = FastMath.QUARTER_PI;
 	private float orbitElevation = 0.4f;
@@ -3716,11 +3720,13 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 				if (cameraMode == CameraMode.FLY_BY) {
 					pickFlyByStation();
 				}
-				if (cameraMode == CameraMode.ISLAND_ORBIT && islandOrbitState != null) {
-					float[] params = islandOrbitState.activate(orbitCenter);
+				if (cameraMode == CameraMode.ISLAND_ORBIT) {
+					float[] params = islandOrbitState != null ? islandOrbitState.activate(orbitCenter) : null;
 					if (params != null) {
 						orbitDistance = params[0];
-						orbitElevation = params[1];
+						orbitElevation = clampOrbitElevation(params[1], true);
+					} else {
+						orbitElevation = clampOrbitElevation(orbitElevation, true);
 					}
 				}
 				// Restore water/fog when leaving director mode
@@ -3835,16 +3841,16 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 						orbitAzimuth += value * spd;
 				}
 				case "OrbitUp" -> {
-					float v = (fl ? freeLookElevation : orbitElevation) + value * spd;
-					v = Math.min(FastMath.HALF_PI - 0.01f, v);
+					float v = clampOrbitElevation((fl ? freeLookElevation : orbitElevation) + value * spd,
+							cameraMode == CameraMode.ISLAND_ORBIT);
 					if (fl)
 						freeLookElevation = v;
 					else
 						orbitElevation = v;
 				}
 				case "OrbitDown" -> {
-					float v = (fl ? freeLookElevation : orbitElevation) - value * spd;
-					v = Math.max(-0.2f, v);
+					float v = clampOrbitElevation((fl ? freeLookElevation : orbitElevation) - value * spd,
+							cameraMode == CameraMode.ISLAND_ORBIT);
 					if (fl)
 						freeLookElevation = v;
 					else
@@ -3855,9 +3861,9 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			switch (name) {
 			case "ZoomIn" -> {
 				if (fl)
-					freeLookDistance = Math.max(5f, freeLookDistance * 0.9f);
+					freeLookDistance = Math.max(MIN_ORBIT_DISTANCE, freeLookDistance * 0.9f);
 				else
-					orbitDistance = Math.max(5f, orbitDistance * 0.9f);
+					orbitDistance = Math.max(MIN_ORBIT_DISTANCE, orbitDistance * 0.9f);
 			}
 			case "ZoomOut" -> {
 				if (fl)
@@ -3892,10 +3898,21 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			capture.overrideCamera(camPos, lookAt);
 		explosions.applyShake(camPos, lookAt);
 		cam.setLocation(camPos);
-		// If camera is mostly above the lookAt point, use north as up to avoid gimbal flicker
-		Vector3f toLook = lookAt.subtract(camPos);
-		float downness = Math.abs(toLook.normalize().dot(Vector3f.UNIT_Y));
-		Vector3f up = downness > 0.7f ? new Vector3f(0, 0, -1) : Vector3f.UNIT_Y;
+		Vector3f up;
+		boolean sphericalMode = (cameraMode == CameraMode.ORBIT || cameraMode == CameraMode.FREE_LOOK
+				|| cameraMode == CameraMode.ISLAND_ORBIT) && !screenshotTacticalMode && modeTransTimer <= 0
+				&& capture == null;
+		if (sphericalMode) {
+			float azim = cameraMode == CameraMode.FREE_LOOK ? freeLookAzimuth : orbitAzimuth;
+			up = sphericalOrbitUp(azim, camPos, lookAt);
+		} else {
+			// Director overhead tactical shots looking downward use north (-Z) as up to avoid vertical gimbal flicker,
+			// while steep upward underwater shots keep world-up so tilting into Snell's window never snaps roll.
+			Vector3f toLook = lookAt.subtract(camPos);
+			float vertical = toLook.normalize().dot(Vector3f.UNIT_Y);
+			float downThreshold = (cameraMode == CameraMode.DIRECTOR || screenshotTacticalMode) ? -0.7f : -0.995f;
+			up = (vertical < downThreshold || vertical > 0.995f) ? new Vector3f(0, 0, -1) : Vector3f.UNIT_Y;
+		}
 		cam.lookAt(lookAt, up);
 	}
 
@@ -3926,10 +3943,83 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		}
 	}
 
+	static float clampOrbitElevation(float elevation, boolean islandOrbit) {
+		float minElevation = islandOrbit ? MIN_ISLAND_ORBIT_ELEVATION : -MAX_ORBIT_ELEVATION;
+		return Math.clamp(elevation, minElevation, MAX_ORBIT_ELEVATION);
+	}
+
+	/**
+	 * Continuous unit meridian up-vector tangent to the orbit sphere at
+	 * {@code (azimuth, elevation)}. Keeps the camera horizon level with zero gimbal flip or roll
+	 * snap across the full {@code (-90 deg, +90 deg)} elevation range, including steep upward views
+	 * from beneath a hull into Snell's window and the sun.
+	 */
+	static Vector3f sphericalOrbitUp(float azimuth, float elevation) {
+		float sinE = FastMath.sin(elevation);
+		float cosE = FastMath.cos(elevation);
+		return new Vector3f(-sinE * FastMath.sin(azimuth), cosE, -sinE * FastMath.cos(azimuth)).normalizeLocal();
+	}
+
+	static Vector3f sphericalOrbitUp(float azimuth, Vector3f camPos, Vector3f lookAt) {
+		float sinA = FastMath.sin(azimuth);
+		float cosA = FastMath.cos(azimuth);
+		float radialHoriz = (camPos.x - lookAt.x) * sinA + (camPos.z - lookAt.z) * cosA;
+		float effectiveElev = FastMath.atan2(camPos.y - lookAt.y, radialHoriz);
+		return sphericalOrbitUp(azimuth, effectiveElev);
+	}
+
+	/**
+	 * Places the orbit camera on the ray {@code (azimuth, elevation)} from {@code center}. When
+	 * {@code clampToTerrain} is enabled and the full {@code desiredDistance} would dip beneath the
+	 * seabed, pulls the camera inward along the same sightline so the user preserves their exact
+	 * upward look angle toward the submarine and sun without clipping underground.
+	 */
+	static void computeSphericalOrbitPosition(
+		Vector3f center, float azimuth, float elevation, float desiredDistance, TerrainMap terrain,
+		boolean clampToTerrain, Vector3f outPos) {
+		float cosE = FastMath.cos(elevation);
+		float dx = cosE * FastMath.sin(azimuth);
+		float dy = FastMath.sin(elevation);
+		float dz = cosE * FastMath.cos(azimuth);
+
+		float dist = Math.max(MIN_ORBIT_DISTANCE, desiredDistance);
+		outPos.set(center.x + dist * dx, center.y + dist * dy, center.z + dist * dz);
+
+		if (!clampToTerrain || terrain == null)
+			return;
+
+		float minAllowedY = (float) terrain.elevationAt(outPos.x, -outPos.z) + SEABED_CAMERA_CLEARANCE;
+		if (outPos.y >= minAllowedY)
+			return;
+
+		float centerMinY = (float) terrain.elevationAt(center.x, -center.z) + SEABED_CAMERA_CLEARANCE;
+		if (center.y > centerMinY && dist > MIN_ORBIT_DISTANCE) {
+			float lo = MIN_ORBIT_DISTANCE;
+			float hi = dist;
+			for (int i = 0; i < 8; i++) {
+				float mid = 0.5f * (lo + hi);
+				float mx = center.x + mid * dx;
+				float my = center.y + mid * dy;
+				float mz = center.z + mid * dz;
+				float floorY = (float) terrain.elevationAt(mx, -mz) + SEABED_CAMERA_CLEARANCE;
+				if (my >= floorY) {
+					lo = mid;
+				} else {
+					hi = mid;
+				}
+			}
+			outPos.set(center.x + lo * dx, center.y + lo * dy, center.z + lo * dz);
+			minAllowedY = (float) terrain.elevationAt(outPos.x, -outPos.z) + SEABED_CAMERA_CLEARANCE;
+		}
+		if (outPos.y < minAllowedY) {
+			outPos.y = minAllowedY;
+		}
+	}
+
 	private void computeOrbitCamera(Vector3f outPos, Vector3f outLookAt) {
-		outPos.set(orbitCenter.x + orbitDistance * FastMath.cos(orbitElevation) * FastMath.sin(orbitAzimuth),
-				orbitCenter.y + orbitDistance * FastMath.sin(orbitElevation),
-				orbitCenter.z + orbitDistance * FastMath.cos(orbitElevation) * FastMath.cos(orbitAzimuth));
+		boolean clampTerrain = cameraMode == CameraMode.ORBIT && !debugMode && !screenshotTacticalMode;
+		computeSphericalOrbitPosition(orbitCenter, orbitAzimuth, orbitElevation, orbitDistance, displayedTerrain,
+				clampTerrain, outPos);
 		outLookAt.set(orbitCenter);
 	}
 
@@ -4006,10 +4096,8 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		if (sel != null) {
 			freeLookCenter.interpolateLocal(sel.getLocalTranslation(), Math.min(1f, tpf * 0.5f));
 		}
-		outPos.set(
-				freeLookCenter.x + freeLookDistance * FastMath.cos(freeLookElevation) * FastMath.sin(freeLookAzimuth),
-				freeLookCenter.y + freeLookDistance * FastMath.sin(freeLookElevation),
-				freeLookCenter.z + freeLookDistance * FastMath.cos(freeLookElevation) * FastMath.cos(freeLookAzimuth));
+		computeSphericalOrbitPosition(freeLookCenter, freeLookAzimuth, freeLookElevation, freeLookDistance,
+				displayedTerrain, !debugMode, outPos);
 		outLookAt.set(freeLookCenter);
 	}
 
