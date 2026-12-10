@@ -101,6 +101,26 @@ class WakeMaterialTest {
 		assertDoesNotThrow(() -> WakeMaterial.update(material, null, null, true));
 		assertEquals(0f, value(material, "WaterDensity"));
 		assertEquals(0f, value(material, "FogDensity"));
+		assertEquals(0f, value(material, "SunShaftBoost"));
+	}
+
+	@Test
+	void bindsSunShaftAndOccluderUniformsWhenSyncedWithAtmosphereWaterAndGodRays() {
+		Material material = material();
+		AtmosphereWaterFilter water = new AtmosphereWaterFilter(new com.jme3.scene.Node("refl"),
+				new com.jme3.math.Vector3f(0f, -1f, 0f));
+		FogFilter fog = new FogFilter();
+		UnderwaterGodRaysFilter godRays = new UnderwaterGodRaysFilter();
+		godRays.setIntensity(0.9f);
+		godRays.setSingleHullOccluder(new com.jme3.math.Vector3f(0f, -15f, 0f), com.jme3.math.Vector3f.UNIT_Z, 20f, 4f);
+
+		WakeMaterial.update(material, water, fog, godRays, true);
+		assertEquals(0.9f, value(material, "SunShaftBoost"), 1e-6f);
+		assertSame(water.oceanSpectrum().cascadeTexture(0), material.getTextureParam("WaveCascade0").getTextureValue());
+		assertEquals(1, (Integer) material.getParam("HullCount").getValue());
+
+		WakeMaterial.update(material, water, fog, godRays, false);
+		assertEquals(0f, value(material, "SunShaftBoost"), 1e-6f);
 	}
 
 	private static Material material() {

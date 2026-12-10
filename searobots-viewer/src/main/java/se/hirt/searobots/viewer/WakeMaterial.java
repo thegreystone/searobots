@@ -31,7 +31,11 @@ package se.hirt.searobots.viewer;
 import com.jme3.asset.AssetManager;
 import com.jme3.material.Material;
 import com.jme3.material.RenderState;
+import com.jme3.math.ColorRGBA;
+import com.jme3.math.Vector2f;
+import com.jme3.math.Vector3f;
 import com.jme3.post.filters.FogFilter;
+import com.jme3.shader.VarType;
 import com.jme3.water.WaterFilter;
 
 /**
@@ -50,6 +54,9 @@ public final class WakeMaterial {
 	public static Material create(AssetManager assets) {
 		Material material = new Material(assets, MATERIAL_DEF);
 		material.setTexture("Texture", assets.loadTexture("Effects/Explosion/smoketrail.png"));
+		material.setVector2("WindDirection", new Vector2f(0f, -1f));
+		material.setVector3("LightDir", new Vector3f(-0.4f, -0.8f, 0.3f).normalizeLocal());
+		material.setColor("LightColor", ColorRGBA.White);
 		// Plain Additive ignores particle alpha, including the texture edge and lifetime fade.
 		material.getAdditionalRenderState().setBlendMode(RenderState.BlendMode.AlphaAdditive);
 		material.getAdditionalRenderState().setDepthWrite(false);
@@ -63,6 +70,12 @@ public final class WakeMaterial {
 	 * the haze; a disabled water filter also removes surface attenuation for tactical views.
 	 */
 	public static void update(Material material, WaterFilter water, FogFilter fog, boolean atmosphereEnabled) {
+		update(material, water, fog, null, atmosphereEnabled);
+	}
+
+	static void update(
+		Material material, WaterFilter water, FogFilter fog, UnderwaterGodRaysFilter godRays,
+		boolean atmosphereEnabled) {
 		boolean waterVisible = water != null && water.isEnabled();
 		material.setFloat("WaterHeight", water == null ? 0f : water.getWaterHeight());
 		material.setFloat("SurfaceEnabled", waterVisible ? 1f : 0f);
@@ -77,5 +90,40 @@ public final class WakeMaterial {
 		float fogDensity = atmosphereEnabled && fog != null && fog.isEnabled()
 				? Math.max(0f, fog.getFogDensity()) / Math.max(1f, fog.getFogDistance()) : 0f;
 		material.setFloat("FogDensity", fogDensity);
+
+		if (atmosphereEnabled && waterVisible && water instanceof AtmosphereWaterFilter awf) {
+			material.setTexture("WaveLensMap", UnderwaterGodRaysFilter.waveLensTexture());
+			OceanSpectrumSynthesizer synth = awf.oceanSpectrum();
+			material.setTexture("WaveCascade0", synth.cascadeTexture(0));
+			material.setTexture("WaveCascade1", synth.cascadeTexture(1));
+			material.setVector3("CascadePatchSizes", synth.patchSizes());
+			material.setFloat("Time", awf.waveTime());
+			material.setFloat("MaxAmplitude", awf.getMaxAmplitude());
+			if (awf.getWindDirection() != null)
+				material.setVector2("WindDirection", awf.getWindDirection());
+			if (awf.getLightDirection() != null && awf.getLightDirection().lengthSquared() > 1e-6f)
+				material.setVector3("LightDir", awf.getLightDirection());
+			if (awf.getLightColor() != null)
+				material.setColor("LightColor", awf.getLightColor());
+			float shaftBoost = godRays != null ? Math.clamp(godRays.getIntensity(), 0f, 1.5f) : 1f;
+			material.setFloat("SunShaftBoost", shaftBoost);
+			if (godRays != null && godRays.terrainTexture() != null) {
+				material.setTexture("TerrainHeightMap", godRays.terrainTexture());
+				material.setVector4("TerrainBounds", godRays.terrainBounds());
+			} else {
+				material.clearParam("TerrainHeightMap");
+			}
+			if (godRays != null && godRays.hullCount() > 0) {
+				material.setInt("HullCount", godRays.hullCount());
+				material.setParam("HullCenters", VarType.Vector4Array, godRays.hullCenters());
+				material.setParam("HullAxes", VarType.Vector4Array, godRays.hullAxes());
+			} else {
+				material.setInt("HullCount", 0);
+				material.clearParam("HullCenters");
+				material.clearParam("HullAxes");
+			}
+		} else {
+			material.setFloat("SunShaftBoost", 0f);
+		}
 	}
 }

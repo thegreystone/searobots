@@ -1,4 +1,4 @@
-<p align="center">
+        <p align="center">
   <img src="docs/images/logo-128.png" alt="SeaRobots logo">
 </p>
 

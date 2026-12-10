@@ -53,7 +53,6 @@ import com.jme3.math.Vector3f;
 import com.jme3.post.FilterPostProcessor;
 import com.jme3.post.filters.FogFilter;
 import com.jme3.post.filters.FXAAFilter;
-import com.jme3.post.filters.LightScatteringFilter;
 import com.jme3.post.filters.ToneMapFilter;
 import com.jme3.post.ssao.SSAOFilter;
 import com.jme3.renderer.Caps;
@@ -308,9 +307,11 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 	private boolean probeRequested;
 	private FogFilter fogFilter;
 	private AtmosphereWaterFilter waterFilter;
-	private LightScatteringFilter godRaysFilter;
+	private UnderwaterGodRaysFilter godRaysFilter;
+	private UnderwaterParticles underwaterParticles;
 	private FilterPostProcessor fpp;
 	private volatile boolean atmosphereEnabled = true;
+	private volatile boolean godRaysEnabled = true;
 	private volatile boolean debugMode = false;
 
 	// Sun simulation: time of day = config.startTime + elapsed tick time
@@ -344,6 +345,10 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 	private CameraMode cameraMode = CameraMode.DIRECTOR;
 
 	// Orbit camera state
+	static final float MAX_ORBIT_ELEVATION = FastMath.HALF_PI - 0.01f;
+	static final float MIN_ISLAND_ORBIT_ELEVATION = -0.2f;
+	static final float MIN_ORBIT_DISTANCE = 5f;
+	static final float SEABED_CAMERA_CLEARANCE = 1.5f;
 	private final Vector3f orbitCenter = new Vector3f();
 	private float orbitAzimuth = FastMath.QUARTER_PI;
 	private float orbitElevation = 0.4f;
@@ -542,12 +547,23 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		settings.setSamples(4);
 		settings.setGammaCorrection(true);
 		settings.setResizable(false);
-		loadIcons(settings);
+		settings.setCenterWindow(false);
+		settings.setAudioRenderer(null);
+		boolean headlessDisplay = org.lwjgl.glfw.GLFW.glfwInit() && org.lwjgl.glfw.GLFW.glfwGetPrimaryMonitor() == 0L;
+		if (headlessDisplay) {
+			settings.setCustomRenderer(GodRaysRenderCheck.SleepSafeOffscreenBuffer.class);
+		} else {
+			loadIcons(settings);
+		}
 		app.setSettings(settings);
 		app.setShowSettings(false);
 		app.setPauseOnLostFocus(false);
 		app.standaloneGenerator = new se.hirt.searobots.engine.WorldGenerator();
-		app.start();
+		if (headlessDisplay) {
+			app.start(com.jme3.system.JmeContext.Type.OffscreenSurface);
+		} else {
+			app.start();
+		}
 	}
 
 	// Standalone mode state (null/false when embedded in Swing)
@@ -854,6 +870,10 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		fpp.addFilter(fogFilter);
 
 		fpp.addFilter(waterFilter);
+		godRaysFilter = new UnderwaterGodRaysFilter();
+		fpp.addFilter(godRaysFilter);
+		underwaterParticles = new UnderwaterParticles(assetManager);
+		rootNode.attachChild(underwaterParticles.geometry());
 		// Trails, underwater effects and bubble wakes draw after water and fog, which would otherwise
 		// obscure them using the depth of the sky or seabed behind them.
 		fpp.addFilter(new com.jme3.post.filters.TranslucentBucketFilter());
@@ -1916,6 +1936,8 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		if (cinematicDirector == null)
 			cinematicDirector = new CinematicDirector(() -> latestSnapshots, () -> latestTorpedoSnapshots, subNodes,
 					torpedoNodes, standaloneWorld != null ? standaloneWorld.terrain() : null, cam);
+		if (sun != null)
+			cinematicDirector.setSunDirection(sun.getDirection());
 		return cinematicDirector;
 	}
 
@@ -2217,7 +2239,12 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 
 			sunHour = (startTime.toSecondOfDay() / 3600f + latestTick / 50f / 3600f) % 24f;
 			updateAtmosphere();
-			WakeMaterial.update(wakeMaterial, waterFilter, fogFilter, atmosphereEnabled);
+			WakeMaterial.update(wakeMaterial, waterFilter, fogFilter, godRaysFilter, atmosphereEnabled);
+			if (underwaterParticles != null) {
+				boolean particlesActive = godRaysEnabled && !debugMode && atmosphereEnabled;
+				underwaterParticles.update(effectsPaused(getActiveSim()) ? 0f : tpf, cam.getLocation(), waterFilter,
+						fogFilter, godRaysFilter, particlesActive);
+			}
 		} catch (Throwable t) {
 			System.err.println("EXCEPTION in simpleUpdate (frame " + frameCount + "):");
 			t.printStackTrace(System.err);
@@ -2267,12 +2294,20 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 	}
 
 	public boolean isGodRaysEnabled() {
-		return godRaysFilter != null && godRaysFilter.isEnabled();
+		return godRaysEnabled;
 	}
 
 	public void setGodRaysEnabled(boolean enabled) {
+		godRaysEnabled = enabled;
+	}
+
+	public float getGodRaysIntensity() {
+		return godRaysFilter != null ? godRaysFilter.getIntensity() : 1f;
+	}
+
+	public void setGodRaysIntensity(float intensity) {
 		if (godRaysFilter != null)
-			godRaysFilter.setEnabled(enabled);
+			godRaysFilter.setIntensity(intensity);
 	}
 
 	public void setSimStateSupplier(
@@ -2328,6 +2363,11 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 
 		TerrainMap terrain = world.terrain();
 		displayedTerrain = terrain;
+		if (godRaysFilter != null) {
+			godRaysFilter.setTerrain(terrain);
+			if (waterFilter != null)
+				waterFilter.syncOcclusion(godRaysFilter);
+		}
 		if (sonarPings != null)
 			sonarPings.clear();
 		terrainQuad = prepared.quad();
@@ -2477,6 +2517,13 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		return 0.65f * Math.min(1f, sunElev * 4f) * depthFade;
 	}
 
+	static boolean godRaysActive(
+		boolean godRaysEnabled, boolean debugMode, boolean atmosphereEnabled, boolean waterVisible, float sunElev,
+		float cameraY, float waterHeight, float maxAmplitude) {
+		return godRaysEnabled && !debugMode && atmosphereEnabled && waterVisible && sunElev > 0.002f
+				&& cameraY <= waterHeight + maxAmplitude;
+	}
+
 	private void updateAtmosphere() {
 		waterFilter.setFogEnabled(atmosphereEnabled);
 		// Sun path: equator at equinox. Sun up from 6:00 to 18:00.
@@ -2504,10 +2551,10 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			var sunDir = new Vector3f(-sunX, -sunY, 0.15f).normalizeLocal();
 			sun.setDirection(sunDir);
 			waterFilter.setLightDirection(sunDir);
-			// Place sun billboard and god rays source in sun's direction
+			if (cinematicDirector != null)
+				cinematicDirector.setSunDirection(sunDir);
+			// Place sun billboard in sun's direction
 			var sunPos = cam.getLocation().add(sunDir.mult(-4000f));
-			if (godRaysFilter != null)
-				godRaysFilter.setLightPosition(sunPos);
 			if (sunBillboard != null)
 				sunBillboard.setLocalTranslation(sunPos.subtract(200, 200, 0));
 		}
@@ -2530,6 +2577,20 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		}
 		waterFilter.setLightColor(sunColor.mult(1.3f));
 
+		boolean directorHidesWater = cameraMode == CameraMode.DIRECTOR && cinematicDirector != null
+				&& cinematicDirector.waterOpacity() < 0.5f;
+		boolean waterVisible = !directorHidesWater && !screenshotTacticalMode;
+		if (godRaysFilter != null) {
+			boolean active = godRaysActive(godRaysEnabled, debugMode, atmosphereEnabled, waterVisible, sunElev, camY,
+					waterFilter.getWaterHeight(), waterFilter.getMaxAmplitude());
+			godRaysFilter.setEnabled(active);
+			if (waterVisible && !debugMode && sunUp) {
+				godRaysFilter.syncWithWater(waterFilter);
+				godRaysFilter.updateHullOccluders(latestSnapshots, subNodes, cam.getLocation());
+				waterFilter.syncOcclusion(godRaysFilter);
+			}
+		}
+
 		if (debugMode) {
 			// Debug mode: no fog, no water effect, full bright flat lighting
 			sun.setColor(ColorRGBA.White.mult(1.5f));
@@ -2540,13 +2601,9 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			viewPort.setBackgroundColor(new ColorRGBA(0.15f, 0.15f, 0.25f, 1f));
 			return;
 		}
-		// Director mode can fade water/fog for overhead shots.
-		// Only touch transparency when actively fading; preserve user's F3 setting otherwise.
 		// Director mode: simply enable/disable water filter for overhead shots.
 		// No transparency manipulation (it causes visual glitches).
-		boolean directorHidesWater = cameraMode == CameraMode.DIRECTOR && cinematicDirector != null
-				&& cinematicDirector.waterOpacity() < 0.5f;
-		waterFilter.setEnabled(!directorHidesWater && !screenshotTacticalMode);
+		waterFilter.setEnabled(waterVisible);
 		if (screenshotTacticalMode)
 			fogFilter.setEnabled(false);
 
@@ -3765,11 +3822,13 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 				if (cameraMode == CameraMode.FLY_BY) {
 					pickFlyByStation();
 				}
-				if (cameraMode == CameraMode.ISLAND_ORBIT && islandOrbitState != null) {
-					float[] params = islandOrbitState.activate(orbitCenter);
+				if (cameraMode == CameraMode.ISLAND_ORBIT) {
+					float[] params = islandOrbitState != null ? islandOrbitState.activate(orbitCenter) : null;
 					if (params != null) {
 						orbitDistance = params[0];
-						orbitElevation = params[1];
+						orbitElevation = clampOrbitElevation(params[1], true);
+					} else {
+						orbitElevation = clampOrbitElevation(orbitElevation, true);
 					}
 				}
 				// Restore water/fog when leaving director mode
@@ -3884,16 +3943,16 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 						orbitAzimuth += value * spd;
 				}
 				case "OrbitUp" -> {
-					float v = (fl ? freeLookElevation : orbitElevation) + value * spd;
-					v = Math.min(FastMath.HALF_PI - 0.01f, v);
+					float v = clampOrbitElevation((fl ? freeLookElevation : orbitElevation) + value * spd,
+							cameraMode == CameraMode.ISLAND_ORBIT);
 					if (fl)
 						freeLookElevation = v;
 					else
 						orbitElevation = v;
 				}
 				case "OrbitDown" -> {
-					float v = (fl ? freeLookElevation : orbitElevation) - value * spd;
-					v = Math.max(-0.2f, v);
+					float v = clampOrbitElevation((fl ? freeLookElevation : orbitElevation) - value * spd,
+							cameraMode == CameraMode.ISLAND_ORBIT);
 					if (fl)
 						freeLookElevation = v;
 					else
@@ -3904,9 +3963,9 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			switch (name) {
 			case "ZoomIn" -> {
 				if (fl)
-					freeLookDistance = Math.max(5f, freeLookDistance * 0.9f);
+					freeLookDistance = Math.max(MIN_ORBIT_DISTANCE, freeLookDistance * 0.9f);
 				else
-					orbitDistance = Math.max(5f, orbitDistance * 0.9f);
+					orbitDistance = Math.max(MIN_ORBIT_DISTANCE, orbitDistance * 0.9f);
 			}
 			case "ZoomOut" -> {
 				if (fl)
@@ -3941,10 +4000,21 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			capture.overrideCamera(camPos, lookAt);
 		explosions.applyShake(camPos, lookAt);
 		cam.setLocation(camPos);
-		// If camera is mostly above the lookAt point, use north as up to avoid gimbal flicker
-		Vector3f toLook = lookAt.subtract(camPos);
-		float downness = Math.abs(toLook.normalize().dot(Vector3f.UNIT_Y));
-		Vector3f up = downness > 0.7f ? new Vector3f(0, 0, -1) : Vector3f.UNIT_Y;
+		Vector3f up;
+		boolean sphericalMode = (cameraMode == CameraMode.ORBIT || cameraMode == CameraMode.FREE_LOOK
+				|| cameraMode == CameraMode.ISLAND_ORBIT) && !screenshotTacticalMode && modeTransTimer <= 0
+				&& capture == null;
+		if (sphericalMode) {
+			float azim = cameraMode == CameraMode.FREE_LOOK ? freeLookAzimuth : orbitAzimuth;
+			up = sphericalOrbitUp(azim, camPos, lookAt);
+		} else {
+			// Director overhead tactical shots looking downward use north (-Z) as up to avoid vertical gimbal flicker,
+			// while steep upward underwater shots keep world-up so tilting into Snell's window never snaps roll.
+			Vector3f toLook = lookAt.subtract(camPos);
+			float vertical = toLook.normalize().dot(Vector3f.UNIT_Y);
+			float downThreshold = (cameraMode == CameraMode.DIRECTOR || screenshotTacticalMode) ? -0.7f : -0.995f;
+			up = (vertical < downThreshold || vertical > 0.995f) ? new Vector3f(0, 0, -1) : Vector3f.UNIT_Y;
+		}
 		cam.lookAt(lookAt, up);
 	}
 
@@ -3962,6 +4032,8 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 				cinematicDirector = new CinematicDirector(() -> latestSnapshots, () -> latestTorpedoSnapshots, subNodes,
 						torpedoNodes, standaloneWorld != null ? standaloneWorld.terrain() : null, cam);
 			}
+			if (sun != null)
+				cinematicDirector.setSunDirection(sun.getDirection());
 			int newId = cinematicDirector.update(tpf, outPos, outLookAt);
 			if (newId >= 0 && newId != selectedSubId) {
 				selectedSubId = newId;
@@ -3973,10 +4045,83 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		}
 	}
 
+	static float clampOrbitElevation(float elevation, boolean islandOrbit) {
+		float minElevation = islandOrbit ? MIN_ISLAND_ORBIT_ELEVATION : -MAX_ORBIT_ELEVATION;
+		return Math.clamp(elevation, minElevation, MAX_ORBIT_ELEVATION);
+	}
+
+	/**
+	 * Continuous unit meridian up-vector tangent to the orbit sphere at
+	 * {@code (azimuth, elevation)}. Keeps the camera horizon level with zero gimbal flip or roll
+	 * snap across the full {@code (-90 deg, +90 deg)} elevation range, including steep upward views
+	 * from beneath a hull into Snell's window and the sun.
+	 */
+	static Vector3f sphericalOrbitUp(float azimuth, float elevation) {
+		float sinE = FastMath.sin(elevation);
+		float cosE = FastMath.cos(elevation);
+		return new Vector3f(-sinE * FastMath.sin(azimuth), cosE, -sinE * FastMath.cos(azimuth)).normalizeLocal();
+	}
+
+	static Vector3f sphericalOrbitUp(float azimuth, Vector3f camPos, Vector3f lookAt) {
+		float sinA = FastMath.sin(azimuth);
+		float cosA = FastMath.cos(azimuth);
+		float radialHoriz = (camPos.x - lookAt.x) * sinA + (camPos.z - lookAt.z) * cosA;
+		float effectiveElev = FastMath.atan2(camPos.y - lookAt.y, radialHoriz);
+		return sphericalOrbitUp(azimuth, effectiveElev);
+	}
+
+	/**
+	 * Places the orbit camera on the ray {@code (azimuth, elevation)} from {@code center}. When
+	 * {@code clampToTerrain} is enabled and the full {@code desiredDistance} would dip beneath the
+	 * seabed, pulls the camera inward along the same sightline so the user preserves their exact
+	 * upward look angle toward the submarine and sun without clipping underground.
+	 */
+	static void computeSphericalOrbitPosition(
+		Vector3f center, float azimuth, float elevation, float desiredDistance, TerrainMap terrain,
+		boolean clampToTerrain, Vector3f outPos) {
+		float cosE = FastMath.cos(elevation);
+		float dx = cosE * FastMath.sin(azimuth);
+		float dy = FastMath.sin(elevation);
+		float dz = cosE * FastMath.cos(azimuth);
+
+		float dist = Math.max(MIN_ORBIT_DISTANCE, desiredDistance);
+		outPos.set(center.x + dist * dx, center.y + dist * dy, center.z + dist * dz);
+
+		if (!clampToTerrain || terrain == null)
+			return;
+
+		float minAllowedY = (float) terrain.elevationAt(outPos.x, -outPos.z) + SEABED_CAMERA_CLEARANCE;
+		if (outPos.y >= minAllowedY)
+			return;
+
+		float centerMinY = (float) terrain.elevationAt(center.x, -center.z) + SEABED_CAMERA_CLEARANCE;
+		if (center.y > centerMinY && dist > MIN_ORBIT_DISTANCE) {
+			float lo = MIN_ORBIT_DISTANCE;
+			float hi = dist;
+			for (int i = 0; i < 8; i++) {
+				float mid = 0.5f * (lo + hi);
+				float mx = center.x + mid * dx;
+				float my = center.y + mid * dy;
+				float mz = center.z + mid * dz;
+				float floorY = (float) terrain.elevationAt(mx, -mz) + SEABED_CAMERA_CLEARANCE;
+				if (my >= floorY) {
+					lo = mid;
+				} else {
+					hi = mid;
+				}
+			}
+			outPos.set(center.x + lo * dx, center.y + lo * dy, center.z + lo * dz);
+			minAllowedY = (float) terrain.elevationAt(outPos.x, -outPos.z) + SEABED_CAMERA_CLEARANCE;
+		}
+		if (outPos.y < minAllowedY) {
+			outPos.y = minAllowedY;
+		}
+	}
+
 	private void computeOrbitCamera(Vector3f outPos, Vector3f outLookAt) {
-		outPos.set(orbitCenter.x + orbitDistance * FastMath.cos(orbitElevation) * FastMath.sin(orbitAzimuth),
-				orbitCenter.y + orbitDistance * FastMath.sin(orbitElevation),
-				orbitCenter.z + orbitDistance * FastMath.cos(orbitElevation) * FastMath.cos(orbitAzimuth));
+		boolean clampTerrain = cameraMode == CameraMode.ORBIT && !debugMode && !screenshotTacticalMode;
+		computeSphericalOrbitPosition(orbitCenter, orbitAzimuth, orbitElevation, orbitDistance, displayedTerrain,
+				clampTerrain, outPos);
 		outLookAt.set(orbitCenter);
 	}
 
@@ -4053,10 +4198,8 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		if (sel != null) {
 			freeLookCenter.interpolateLocal(sel.getLocalTranslation(), Math.min(1f, tpf * 0.5f));
 		}
-		outPos.set(
-				freeLookCenter.x + freeLookDistance * FastMath.cos(freeLookElevation) * FastMath.sin(freeLookAzimuth),
-				freeLookCenter.y + freeLookDistance * FastMath.sin(freeLookElevation),
-				freeLookCenter.z + freeLookDistance * FastMath.cos(freeLookElevation) * FastMath.cos(freeLookAzimuth));
+		computeSphericalOrbitPosition(freeLookCenter, freeLookAzimuth, freeLookElevation, freeLookDistance,
+				displayedTerrain, !debugMode, outPos);
 		outLookAt.set(freeLookCenter);
 	}
 

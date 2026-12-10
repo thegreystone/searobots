@@ -32,21 +32,31 @@ import com.jme3.asset.AssetManager;
 import com.jme3.material.MatParam;
 import com.jme3.material.Material;
 import com.jme3.math.Vector3f;
+import com.jme3.math.Vector4f;
 import com.jme3.renderer.RenderManager;
+import com.jme3.renderer.Renderer;
 import com.jme3.renderer.ViewPort;
 import com.jme3.scene.Node;
+import com.jme3.shader.VarType;
+import com.jme3.texture.Texture2D;
+import com.jme3.texture.image.ColorSpace;
 import com.jme3.water.WaterFilter;
 
 /**
- * The stock water filter with two changes. The atmosphere toggle switches underwater fog off
- * without touching the water panel's saved distance. Rendering uses {@value #MATERIAL_DEF}, the
- * stock water shader with caustics that fall only on surfaces facing the refracted sun: the stock
- * shader paints them on every submerged pixel, hull undersides included.
+ * Extended ocean filter combining Horvath (2015) 3-cascade TMA FFT wave synthesis, Bruneton
+ * variance-conserving surface shading, and unified wave-refraction caustics shared with
+ * {@link UnderwaterGodRaysFilter}.
  */
 class AtmosphereWaterFilter extends WaterFilter {
 	static final String MATERIAL_DEF = "Shaders/Water/CausticWater.j3md";
 	private static final float CLEAR_FOG_DISTANCE = 100_000f;
 	private boolean fogEnabled;
+	private OceanSpectrumSynthesizer oceanSpectrum;
+	private Texture2D terrainTexture;
+	private final Vector4f terrainBounds = new Vector4f(0f, 0f, 1f, 1f);
+	private int hullCount;
+	private Vector4f[] hullCenters;
+	private Vector4f[] hullAxes;
 
 	AtmosphereWaterFilter(Node reflectionScene, Vector3f lightDirection) {
 		super(reflectionScene, lightDirection);
@@ -56,10 +66,104 @@ class AtmosphereWaterFilter extends WaterFilter {
 		fogEnabled = enabled;
 	}
 
+	float waveTime() {
+		MatParam param = material == null ? null : material.getParam("Time");
+		return param != null && param.getValue() instanceof Float value ? value : 0f;
+	}
+
+	OceanSpectrumSynthesizer oceanSpectrum() {
+		if (oceanSpectrum == null) {
+			oceanSpectrum = new OceanSpectrumSynthesizer();
+		}
+		return oceanSpectrum;
+	}
+
+	/**
+	 * Shares the encoded terrain heightmap and nearby vessel capsule occluders with the surface
+	 * caustics shader so island lees, ridges, and hulls cast coherent shadows on caustics and
+	 * volumetric godrays alike.
+	 */
+	void syncOcclusion(UnderwaterGodRaysFilter occluders) {
+		if (occluders == null) {
+			terrainTexture = null;
+			hullCount = 0;
+			hullCenters = null;
+			hullAxes = null;
+		} else {
+			terrainTexture = occluders.terrainTexture();
+			terrainBounds.set(occluders.terrainBounds());
+			hullCount = occluders.hullCount();
+			hullCenters = occluders.hullCenters();
+			hullAxes = occluders.hullAxes();
+		}
+		applyOcclusion();
+	}
+
+	private void applyOcclusion() {
+		if (material == null)
+			return;
+		if (terrainTexture != null) {
+			material.setTexture("TerrainHeightMap", terrainTexture);
+			material.setVector4("TerrainBounds", terrainBounds);
+		} else {
+			material.clearParam("TerrainHeightMap");
+		}
+		material.setInt("HullCount", hullCount);
+		if (hullCount > 0 && hullCenters != null && hullAxes != null) {
+			material.setParam("HullCenters", VarType.Vector4Array, hullCenters);
+			material.setParam("HullAxes", VarType.Vector4Array, hullAxes);
+		} else {
+			material.clearParam("HullCenters");
+			material.clearParam("HullAxes");
+		}
+	}
+
+	private void bindOceanCascades(Material target) {
+		OceanSpectrumSynthesizer synth = oceanSpectrum();
+		target.setTexture("WaveCascade0", synth.cascadeTexture(0));
+		target.setTexture("WaveCascade1", synth.cascadeTexture(1));
+		target.setTexture("WaveCascade2", synth.cascadeTexture(2));
+		target.setVector3("CascadePatchSizes", synth.patchSizes());
+		target.setVector3("CascadeSlopeVariance", synth.cascadeSlopeVariance());
+	}
+
 	@Override
 	protected void initFilter(AssetManager manager, RenderManager renderManager, ViewPort vp, int w, int h) {
+		Texture2D configuredCaustics = getCausticsTexture();
+		if (configuredCaustics == null)
+			configuredCaustics = UnderwaterGodRaysFilter.waveLensTexture();
+		// Stock Water.j3md declares CausticsMap without -LINEAR; install our linear wave-lens map
+		// after swapping onto CausticWater.j3md so jME logs no color-space mismatch warning.
+		if (configuredCaustics.getImage() != null && configuredCaustics.getImage().getColorSpace() == ColorSpace.Linear)
+			super.setCausticsTexture(null);
 		super.initFilter(manager, renderManager, vp, w, h);
 		material = withSurfaceAwareCaustics(manager, material);
+		super.setCausticsTexture(configuredCaustics);
+		bindOceanCascades(material);
+		oceanSpectrum().update(waveTime());
+		applyOcclusion();
+	}
+
+	@Override
+	protected void preFrame(float tpf) {
+		Float pinnedTime = getSpeed() == 0f && material != null && material.getParam("Time") != null
+				&& material.getParam("Time").getValue() instanceof Float v ? v : null;
+		super.preFrame(tpf);
+		if (pinnedTime != null && material != null) {
+			material.setFloat("Time", pinnedTime);
+		}
+		if (oceanSpectrum != null) {
+			oceanSpectrum.update(waveTime());
+		}
+	}
+
+	@Override
+	protected void cleanUpFilter(Renderer r) {
+		if (oceanSpectrum != null) {
+			oceanSpectrum.dispose();
+			oceanSpectrum = null;
+		}
+		super.cleanUpFilter(r);
 	}
 
 	/**
@@ -76,8 +180,11 @@ class AtmosphereWaterFilter extends WaterFilter {
 	@Override
 	protected Material getMaterial() {
 		Material water = super.getMaterial();
-		if (water != null)
+		if (water != null) {
 			water.setFloat("UnderWaterFogDistance", fogEnabled ? getUnderWaterFogDistance() : CLEAR_FOG_DISTANCE);
+			if (isEnabled() && oceanSpectrum != null)
+				oceanSpectrum.update(waveTime());
+		}
 		return water;
 	}
 }

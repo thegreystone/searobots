@@ -29,7 +29,9 @@
 package se.hirt.searobots.viewer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -54,5 +56,29 @@ class ShowreelBrandingTest {
 		assertEquals("SEAROBOTS LEAGUE", options.title);
 		assertEquals("2026-12 QUARTERFINAL  ·  RED OCTOBER DEF. GEMINI (17-11)", options.tagline);
 		assertEquals("searobots.hirt.se", options.url);
+		assertFalse(options.benchmark);
+	}
+
+	@Test
+	void benchmarkFlagParsesCleanly() {
+		var options = Showreel.Options
+				.parse(new String[] {"--benchmark", "--replay", "match.srl", "--size", "2560x1440"});
+		assertNotNull(options);
+		assertTrue(options.benchmark);
+		assertEquals(2560, options.width);
+		assertEquals(1440, options.height);
+	}
+
+	@Test
+	void cardlessAndCleanBackgroundFlagsParseCleanly() {
+		var noCards = Showreel.Options.parse(new String[] {"--seed", "574e4f1ec676d60a", "--no-cards"});
+		assertNotNull(noCards);
+		assertTrue(noCards.noCards);
+		assertFalse(noCards.noOverlays);
+
+		var clean = Showreel.Options.parse(new String[] {"--seed", "574e4f1ec676d60a", "--no-overlays"});
+		assertNotNull(clean);
+		assertTrue(clean.noCards);
+		assertTrue(clean.noOverlays);
 	}
 }

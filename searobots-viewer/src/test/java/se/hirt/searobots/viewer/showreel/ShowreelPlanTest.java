@@ -125,6 +125,14 @@ class ShowreelPlanTest {
 		Beat launch = find(beats, Shot.LAUNCH);
 		assertTrue(launch.fromTick() <= SyntheticMatch.LAUNCH, "The launch shot opens before the launch");
 		assertNotNull(launch.caption());
+		int launchIdx = beats.indexOf(launch);
+		assertTrue(launchIdx > 0, "Launch is preceded by hunt/suspense beats");
+		Beat preLaunch = beats.get(launchIdx - 1);
+		assertEquals("target lock", preLaunch.label(), "Suspenseful hunter eyeline beat precedes torpedo launch");
+		assertEquals(Shot.HERO, preLaunch.shot());
+		assertEquals(launch.subject(), preLaunch.subject());
+		assertEquals(1, preLaunch.secondary());
+		assertEquals(1.0, preLaunch.startSpeed(), 1e-9);
 		Beat impact = find(beats, Shot.IMPACT);
 		assertTrue(impact.endSpeed() < 1, "The approach slows into the hit");
 		Beat blast = find(beats, Shot.DETONATION);
@@ -171,6 +179,53 @@ class ShowreelPlanTest {
 		var aerial = ShowreelPlan.create(index, 42, 85, LocalTime.of(9, 0)).beats().getFirst();
 		assertEquals(SyntheticMatch.ISLAND_X, aerial.backdrop()[0], 1);
 		assertEquals(SyntheticMatch.ISLAND_Y, aerial.backdrop()[1], 1);
+	}
+
+	@Test
+	void sunlitCruisingSchedulesUnderSubmarineOrbitDuringDaylight() {
+		var sunlitIndex = new MatchIndex(survey, SyntheticMatch.RATE);
+		for (long tick = 0; tick <= SyntheticMatch.END; tick++) {
+			boolean codexDead = tick >= SyntheticMatch.BLAST;
+			// Codex cruises through crystal-clear -34 m sunlit water between 02:30 and 04:00
+			double codexZ = (tick >= 150L * SyntheticMatch.RATE && tick <= 240L * SyntheticMatch.RATE) ? -34 : -150;
+			if (codexDead)
+				codexZ = -150 - 2 * (tick - SyntheticMatch.BLAST) / (double) SyntheticMatch.RATE;
+			var subs = List.of(
+					new se.hirt.searobots.engine.SubmarineSnapshot(0, "Claude Sub", "Cl",
+							se.hirt.searobots.api.Pose
+									.at(-3000 + 5.0 * tick / SyntheticMatch.RATE, 200, -150, Math.PI / 2),
+							se.hirt.searobots.api.Velocity.ZERO, 5, java.awt.Color.CYAN, false, 1000, 1, 100, 0.5, 0, 0,
+							"", tick % 400 == 0, 8, List.of(), List.of(), List.of(), null, false),
+					new se.hirt.searobots.engine.SubmarineSnapshot(1, "Codex Sub", "Co",
+							se.hirt.searobots.api.Pose.at(3000, -2000, codexZ, Math.PI / 2),
+							se.hirt.searobots.api.Velocity.ZERO, 5, java.awt.Color.ORANGE, false, codexDead ? 0 : 1000,
+							1, 100, 0.5, 0, 0, "", tick % 300 == 150, 8, List.of(), List.of(), List.of(), null, false));
+			List<se.hirt.searobots.engine.TorpedoSnapshot> torps = (tick >= SyntheticMatch.LAUNCH
+					&& tick <= SyntheticMatch.BLAST)
+							? List.of(new se.hirt.searobots.engine.TorpedoSnapshot(SyntheticMatch.TORPEDO, 0,
+									se.hirt.searobots.api.Pose.at(3000, -1970, -150, Math.PI / 2),
+									se.hirt.searobots.api.Velocity.ZERO, 20, java.awt.Color.CYAN, 100,
+									tick == SyntheticMatch.BLAST, tick < SyntheticMatch.BLAST, 150, false, Double.NaN,
+									Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN,
+									Double.NaN, Double.NaN, Double.NaN, ""))
+							: List.of();
+			sunlitIndex.onTick(tick, subs, torps);
+		}
+		sunlitIndex.onMatchEnd();
+
+		assertFalse(sunlitIndex.sunlitWindows(0.6, 4L * SyntheticMatch.RATE).isEmpty(),
+				"Cruising at -34 m over deep water should produce a sunlit window");
+		var dayPlan = ShowreelPlan.create(sunlitIndex, 42, 85, LocalTime.of(15, 0));
+		Beat sunlitBeat = dayPlan.beats().stream().filter(b -> b.label().startsWith("sunlit ")).findFirst()
+				.orElseThrow(() -> new AssertionError("Expected a sunlit orbit beat during daylight"));
+		assertEquals(Shot.ORBIT, sunlitBeat.shot());
+		assertEquals(1, sunlitBeat.subject());
+		assertTrue(sunlitBeat.fromTick() >= 150L * SyntheticMatch.RATE
+				&& sunlitBeat.toTick(SyntheticMatch.RATE) <= 240L * SyntheticMatch.RATE);
+
+		var nightPlan = ShowreelPlan.create(sunlitIndex, 42, 85, LocalTime.of(22, 0));
+		assertFalse(nightPlan.beats().stream().anyMatch(b -> b.label().startsWith("sunlit ")),
+				"Night showreel should not schedule a sunlit godray orbit");
 	}
 
 	@Test

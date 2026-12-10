@@ -43,6 +43,9 @@ replays/
 # Ad-hoc viewer launch classpath dump (machine-specific absolute paths)
 viewer-cp.txt
 
+# Runtime-extracted LWJGL native libraries
+.lwjgl/
+
 # Inno Setup output + staged native binaries
 installer/Output/
 installer/app/

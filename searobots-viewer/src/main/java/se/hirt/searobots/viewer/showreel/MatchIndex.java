@@ -40,6 +40,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.ToDoubleFunction;
 
 import se.hirt.searobots.engine.SimulationListener;
 import se.hirt.searobots.engine.SubmarineSnapshot;
@@ -249,6 +250,40 @@ public final class MatchIndex implements SimulationListener {
 	 * seconds, stays at or above {@code threshold}. Best first.
 	 */
 	public List<ScenicWindow> scenicWindows(double threshold, long minTicks) {
+		return windowsBy(s -> s.alive() ? s.scenery().score() : 0, threshold, minTicks);
+	}
+
+	/**
+	 * Stretches of at least {@code minTicks} where a living submarine cruises through the sunlit
+	 * upper water column with room beneath its keel for an upward godray and Snell's-window orbit.
+	 */
+	public List<ScenicWindow> sunlitWindows(double threshold, long minTicks) {
+		return windowsBy(MatchIndex::sunlitScore, threshold, minTicks);
+	}
+
+	/**
+	 * How well a sample showcases sunlit water, Snell's window, godrays, and hull caustics from an
+	 * orbit dipping beneath the submarine's keel, 0..1.
+	 */
+	public static double sunlitScore(Sample s) {
+		if (s == null || !s.alive())
+			return 0;
+		// Keep the +8 m sail cleanly below wave troughs while peaking in the 18-35 m caustic zone
+		double submerged = clamp01((-13.0 - s.z()) / 7.0);
+		double photic = clamp01((s.z() + 140.0) / 118.0);
+		if (submerged <= 0 || photic <= 0)
+			return 0;
+		double underKeelRoom = clamp01((s.scenery().clearance() - 18.0) / 18.0);
+		double underway = 0.82 + 0.18 * clamp01(s.speed() / 6.0);
+		double base = submerged * photic * (0.30 + 0.70 * underKeelRoom) * underway;
+		return clamp01(0.86 * base + 0.14 * submerged * photic * s.scenery().score());
+	}
+
+	private static double clamp01(double v) {
+		return v < 0 ? 0 : v > 1 ? 1 : v;
+	}
+
+	private List<ScenicWindow> windowsBy(ToDoubleFunction<Sample> metric, double threshold, long minTicks) {
 		var windows = new ArrayList<ScenicWindow>();
 		for (var entry : samples.entrySet()) {
 			var list = entry.getValue();
@@ -258,7 +293,7 @@ public final class MatchIndex implements SimulationListener {
 				double sum = 0;
 				int count = 0;
 				for (int k = Math.max(0, i - 2); k <= Math.min(n - 1, i + 2); k++) {
-					sum += list.get(k).alive() ? list.get(k).scenery().score() : 0;
+					sum += metric.applyAsDouble(list.get(k));
 					count++;
 				}
 				smooth[i] = sum / count;
@@ -318,6 +353,7 @@ public final class MatchIndex implements SimulationListener {
 		long nearMisses = events(Kind.CLOSEST).stream().filter(c -> c.value() < 80 && !hit(c.subject())).count();
 		score += 4 * Math.min(3, nearMisses);
 		score += 1.6 * Math.min(5, scenicWindows(0.6, 6L * tickRateHz).size());
+		score += 1.5 * Math.min(3, sunlitWindows(0.65, 5L * tickRateHz).size());
 		if (!launches.isEmpty() && launches.getFirst().tick() > 40L * 60 * tickRateHz)
 			score -= 10;
 		return Math.max(0, Math.min(100, score));
@@ -355,6 +391,16 @@ public final class MatchIndex implements SimulationListener {
 			for (var w : scenicWindows(0.5, 4L * tickRateHz))
 				out.printf(Locale.ROOT, "%s\t%s\t%s\t%s\t%.2f\t%.0f deg%n", label(w.subId()), time(w.startTick()),
 						time(w.endTick()), time(w.peakTick()), w.peakScore(), Math.toDegrees(w.featureBearing()));
+			var sunlit = sunlitWindows(0.5, 4L * tickRateHz);
+			if (!sunlit.isEmpty()) {
+				out.println();
+				out.println("# sunlit windows (sub, from, to, peak, score, depth)");
+				for (var w : sunlit) {
+					var peak = sampleAt(w.subId(), w.peakTick());
+					out.printf(Locale.ROOT, "%s\t%s\t%s\t%s\t%.2f\t%.0f m%n", label(w.subId()), time(w.startTick()),
+							time(w.endTick()), time(w.peakTick()), w.peakScore(), peak != null ? peak.z() : 0.0);
+				}
+			}
 		}
 	}
 

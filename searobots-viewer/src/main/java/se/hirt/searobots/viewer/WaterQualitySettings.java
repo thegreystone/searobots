@@ -57,6 +57,7 @@ final class WaterQualitySettings {
 		water.setShininess(0.85f);
 		water.setUseHQShoreline(true);
 		water.setFoamTexture(foamTexture());
+		water.setCausticsTexture(UnderwaterGodRaysFilter.waveLensTexture());
 		water.setFoamIntensity(0.45f);
 		// Vertical water depth: fade after 20 cm, disappear by 2.8 m. Wave foam starts at 1.1 m.
 		water.setFoamExistence(new Vector3f(0.2f, 2.8f, 1.1f));

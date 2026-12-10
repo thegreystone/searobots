@@ -63,6 +63,8 @@ their indexes.
 | `--title TEXT`     | `SEAROBOTS`                   | Title card heading                                       |
 | `--tagline TEXT`   | `AUTONOMOUS UNDERWATER COMBAT` | Title card subtitle (auto-fitted to frame width)        |
 | `--url TEXT`       | `github.com/thegreystone/searobots` | End card URL                                       |
+| `--no-cards`       |                               | Omit the centered title and end cards                    |
+| `--no-overlays`    |                               | Omit cards, captions, and speed badges (background film) |
 | `--ffmpeg PATH`    |                               | ffmpeg executable                                        |
 | `--frames DIR`     |                               | Write PNG frames instead of a video                      |
 | `--plan-only`      |                               | Scout and plan, print the edit, render nothing           |
@@ -119,6 +121,9 @@ Besides its own shots, the Director has a few that are only cued by the showreel
   below, looking up across it at the surface. For a ping from deep water, which would not reach
   the surface during the shot, it stays above.
 - **Scenic pass**: a submarine in front of the cliff or ridge its index entry points at.
+- **Sunlit orbit**: a close orbit in the sunlit upper water column that swoops beneath the
+  submarine's keel to look up into Snell's window and the volumetric godrays before rising onto its
+  caustic-lit flank.
 - **Incoming**: over the target's shoulder towards the torpedo closing on it.
 - **Torpedo chase** and **impact**: riding behind a torpedo, and over its shoulder at the hull
   it is about to hit, slowing down into the detonation.
