@@ -95,4 +95,14 @@ public record MatchConfig(long worldSeed, int tickRateHz, int matchDurationTicks
 				blastRadius, minFuseRadius, maxFuseRadius, ratedDepth, crushDepth, battleArea, terrainMarginMeters,
 				gridCellMeters, minSeaFloorZ, maxSeaFloorZ, maxSubSpeed, startTime);
 	}
+
+	/**
+	 * Returns a copy of this config with a different submarine count, all other parameters
+	 * unchanged.
+	 */
+	public MatchConfig withSubmarineCount(int submarineCount) {
+		return new MatchConfig(worldSeed, tickRateHz, matchDurationTicks, submarineCount, torpedoCount, startingHp,
+				blastRadius, minFuseRadius, maxFuseRadius, ratedDepth, crushDepth, battleArea, terrainMarginMeters,
+				gridCellMeters, minSeaFloorZ, maxSeaFloorZ, maxSubSpeed, startTime);
+	}
 }

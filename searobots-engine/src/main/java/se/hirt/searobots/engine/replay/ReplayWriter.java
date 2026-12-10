@@ -140,9 +140,13 @@ public final class ReplayWriter implements SimulationListener, AutoCloseable {
 		try {
 			if (!wroteSubDefs) {
 				for (int i = 0; i < submarines.size(); i++) {
+					var sub = submarines.get(i);
 					Vec3 spawn = i < spawnPoints.size() ? spawnPoints.get(i) : Vec3.ZERO;
+					if (sub.surfaceLocked()) {
+						spawn = new Vec3(spawn.x(), spawn.y(), 0.0);
+					}
 					var sb = new StringBuilder(64);
-					ReplayCodec.encodeSubDef(sb, submarines.get(i), spawn);
+					ReplayCodec.encodeSubDef(sb, sub, spawn);
 					writeLine(sb.toString());
 				}
 				wroteSubDefs = true;

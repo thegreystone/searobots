@@ -51,8 +51,32 @@ final class SimulationManager {
 	private volatile SimClock currentLoop;
 	private volatile Thread currentThread;
 
-	/** Directory where live matches are auto-recorded as replayable {@code .srl} files. */
-	private static final Path REPLAY_DIR = Path.of("replays");
+	/**
+	 * Directory where live matches are auto-recorded as replayable {@code .srl} files. Uses
+	 * {@code ./replays} when running from a checkout (or if a local {@code replays} folder exists),
+	 * and falls back to the OS user-data directory for installed native executables so launching
+	 * from Start Menu or {@code Program Files} never hits read-only directory errors.
+	 */
+	static Path replayDirectory() {
+		Path local = Path.of("replays");
+		if (java.nio.file.Files.isDirectory(local))
+			return local;
+		if (System.getProperty("org.graalvm.nativeimage.imagecode") != null) {
+			String localAppData = System.getenv("LOCALAPPDATA");
+			if (localAppData != null && !localAppData.isBlank())
+				return Path.of(localAppData, "SeaRobots", "replays");
+			String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+			String home = System.getProperty("user.home", ".");
+			if (os.contains("mac"))
+				return Path.of(home, "Library", "Application Support", "SeaRobots", "replays");
+			String xdg = System.getenv("XDG_DATA_HOME");
+			if (xdg != null && !xdg.isBlank())
+				return Path.of(xdg, "searobots", "replays");
+			return Path.of(home, ".local", "share", "searobots", "replays");
+		}
+		return local;
+	}
+
 	private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
 
 	// Pause-on-event flags
@@ -85,7 +109,7 @@ final class SimulationManager {
 	 */
 	void start(
 		GeneratedWorld world, List<SubmarineController> controllers, List<VehicleConfig> vehicleConfigs,
-		List<Double> headings) {
+		List<Double> headings, List<java.awt.Color> colors) {
 		stop();
 
 		var sim = new SimulationLoop();
@@ -118,17 +142,18 @@ final class SimulationManager {
 
 		// Start paused so all viewers can register before ticks flow
 		sim.setPaused(true);
-		currentThread = Thread.ofPlatform().daemon().name("sim-loop").start(() -> {
-			if (headings != null) {
-				sim.run(world, controllers, vehicleConfigs, headings, fanOut);
-			} else {
-				sim.run(world, controllers, vehicleConfigs, fanOut);
-			}
-		});
+		currentThread = Thread.ofPlatform().daemon().name("sim-loop")
+				.start(() -> sim.run(world, controllers, vehicleConfigs, headings, colors, fanOut));
+	}
+
+	void start(
+		GeneratedWorld world, List<SubmarineController> controllers, List<VehicleConfig> vehicleConfigs,
+		List<Double> headings) {
+		start(world, controllers, vehicleConfigs, headings, null);
 	}
 
 	void start(GeneratedWorld world, List<SubmarineController> controllers, List<VehicleConfig> vehicleConfigs) {
-		start(world, controllers, vehicleConfigs, null);
+		start(world, controllers, vehicleConfigs, null, null);
 	}
 
 	/** What {@link #startReplay} hands back: the parsed header and the world rebuilt from it. */
@@ -263,10 +288,11 @@ final class SimulationManager {
 	 */
 	SimulationListener recorderFor(GeneratedWorld world) {
 		try {
+			Path replayDir = replayDirectory();
 			String base = STAMP.format(LocalDateTime.now()) + "-" + Long.toHexString(world.config().worldSeed());
-			Path file = REPLAY_DIR.resolve(base + ".srl");
+			Path file = replayDir.resolve(base + ".srl");
 			for (int n = 2; java.nio.file.Files.exists(file); n++) {
-				file = REPLAY_DIR.resolve(base + "-" + n + ".srl");
+				file = replayDir.resolve(base + "-" + n + ".srl");
 			}
 			var writer = new ReplayWriter(world.config(), world.spawnPoints(), file);
 			System.out.println("Recording match to " + file.toAbsolutePath());

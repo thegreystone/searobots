@@ -385,10 +385,7 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 	 * -XstartOnFirstThread.
 	 */
 	public static void main(String[] args) {
-		// GLFW owns the macOS event loop. Java2D is only used for offscreen images (such as
-		// name decals); letting AWT start its own AppKit loop stops rendering at the first decal.
-		if (System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("mac"))
-			System.setProperty("java.awt.headless", "true");
+		configureNativeAwt();
 
 		// --showreel renders the README film offline instead (see Showreel)
 		if (args.length > 0 && args[0].equals("--showreel")) {
@@ -402,7 +399,8 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		}
 
 		LaunchOptions launch = parseLaunchArgs(args);
-		SimConfigState.applyCliOverrides(launch.ship1(), launch.ship2(), launch.extraCp(), launch.speedMultiplier());
+		SimConfigState.applyCliOverrides(launch.ships(), launch.ship1(), launch.ship2(), launch.extraCp(),
+				launch.speedMultiplier());
 
 		String replayPath = launch.replayPath();
 		long seed;
@@ -445,13 +443,14 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		app.start();
 	}
 
-	record LaunchOptions(String replayPath, Long seed, String ship1, String ship2, String extraCp,
+	record LaunchOptions(String replayPath, Long seed, String ships, String ship1, String ship2, String extraCp,
 			Integer speedMultiplier) {
 	}
 
 	static LaunchOptions parseLaunchArgs(String[] args) {
 		String replayPath = null;
 		Long seed = null;
+		String ships = null;
 		String ship1 = null;
 		String ship2 = null;
 		String extraCp = null;
@@ -463,6 +462,13 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 				continue;
 			}
 			switch (arg) {
+			case "--ships" -> {
+				if (i + 1 < args.length && !args[i + 1].isBlank()) {
+					ships = args[++i];
+				} else if (i + 1 < args.length) {
+					i++;
+				}
+			}
 			case "--ship1" -> {
 				if (i + 1 < args.length && !args[i + 1].isBlank()) {
 					ship1 = args[++i];
@@ -518,7 +524,7 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			}
 			}
 		}
-		return new LaunchOptions(replayPath, seed, ship1, ship2, extraCp, speed);
+		return new LaunchOptions(replayPath, seed, ships, ship1, ship2, extraCp, speed);
 	}
 
 	/**
@@ -526,8 +532,7 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 	 * frame cap or vsync (frames are paced by the recording, not the display).
 	 */
 	static void startShowreel(java.nio.file.Path replay, Showreel showreel, int width, int height) {
-		if (System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("mac"))
-			System.setProperty("java.awt.headless", "true");
+		configureNativeAwt();
 		var app = new SubmarineScene3D();
 		app.standalone = true;
 		app.replayPath = replay.toString();
@@ -570,6 +575,8 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 	private se.hirt.searobots.engine.WorldGenerator standaloneGenerator;
 	private volatile GeneratedWorld standaloneWorld;
 	private SimulationManager standaloneSimManager;
+	private org.lwjgl.glfw.GLFWDropCallback dropCallback;
+	private long dropCallbackWindow;
 
 	static FilterPostProcessor createFilterPostProcessor(AssetManager assets, Renderer renderer, int samples) {
 		var processor = new FilterPostProcessor(assets);
@@ -611,8 +618,9 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 						throw new IllegalStateException("Cannot load replay " + replayPath);
 					standaloneWorld = replay.world();
 				} else {
-					standaloneWorld = standaloneGenerator
-							.generate(se.hirt.searobots.api.MatchConfig.withDefaults(standaloneSeed));
+					int vesselCount = Math.max(2, SimConfigState.currentRosterSize());
+					standaloneWorld = standaloneGenerator.generate(se.hirt.searobots.api.MatchConfig
+							.withDefaults(standaloneSeed).withSubmarineCount(vesselCount));
 				}
 				standaloneMapRenderer = new MapRenderer(standaloneWorld, overlayConfig);
 			}, true));
@@ -1173,8 +1181,9 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			} else {
 				var controllers = SimConfigState.currentControllers();
 				var vehicleConfigs = SimConfigState.currentVehicleConfigs();
+				var colors = SimConfigState.currentColors();
 				if (!controllers.isEmpty()) {
-					standaloneSimManager.start(standaloneWorld, controllers, vehicleConfigs);
+					standaloneSimManager.start(standaloneWorld, controllers, vehicleConfigs, null, colors);
 					var loop = standaloneSimManager.currentLoop();
 					if (loop != null && initialSpeedMultiplier != null && initialSpeedMultiplier > 0) {
 						loop.setSpeedMultiplier(initialSpeedMultiplier);
@@ -1224,7 +1233,8 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			};
 			palette.onRerun = this::restartSim;
 			palette.onConfigure = () -> simConfigState.setEnabled(true);
-			palette.onFlatOcean = () -> loadPatrol(se.hirt.searobots.engine.GeneratedWorld::deepFlat);
+			palette.onFlatOcean = () -> loadPatrol(() -> se.hirt.searobots.engine.GeneratedWorld
+					.deepFlat(Math.max(2, SimConfigState.currentRosterSize())));
 			palette.onLIsland = () -> loadPatrol(se.hirt.searobots.engine.GeneratedWorld::lIslandRecovery);
 			palette.onSeedInput = () -> {
 				String hex = Long.toHexString(standaloneSeed);
@@ -1450,6 +1460,69 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 				ws.setEnabled(!ws.isEnabled());
 			}
 		}, "WaterSettings");
+
+		ensureDropCallback();
+	}
+
+	/**
+	 * Installs (or re-installs after fullscreen window restart) a GLFW file-drop handler so users
+	 * can drag {@code .srl} combat logs directly onto the viewer window.
+	 */
+	private void ensureDropCallback() {
+		if (!standalone)
+			return;
+		long win = org.lwjgl.glfw.GLFW.glfwGetCurrentContext();
+		if (win == 0 || win == dropCallbackWindow)
+			return;
+		if (dropCallback != null)
+			dropCallback.free();
+		dropCallbackWindow = win;
+		dropCallback = org.lwjgl.glfw.GLFW.glfwSetDropCallback(win, (window, count, names) -> {
+			for (int i = 0; i < count; i++) {
+				String dropped = org.lwjgl.glfw.GLFWDropCallback.getName(names, i);
+				if (dropped != null && dropped.toLowerCase(java.util.Locale.ROOT).endsWith(".srl")) {
+					enqueue(() -> {
+						loadReplay(java.nio.file.Path.of(dropped));
+						return null;
+					});
+					return;
+				}
+			}
+		});
+	}
+
+	private static void configureNativeAwt() {
+		// GLFW owns the window and event loop. Java2D is only used for offscreen images
+		// (icons, hull decals); headless mode avoids starting a competing AWT toolkit thread.
+		if (System.getProperty("java.awt.headless") == null)
+			System.setProperty("java.awt.headless", "true");
+
+		// In a GraalVM Native Image executable, java.home is unset; SunFontManager requires a
+		// non-null java.home and (on Windows) ${java.home}/lib/fontconfig.bfc to resolve logical
+		// fonts for decals. Do not set sun.awt.fontconfig, which forces properties-file parsing.
+		if (System.getProperty("java.home") != null)
+			return;
+		var runtimeDir = java.nio.file.Path.of(System.getProperty("java.io.tmpdir", "."), "searobots-native");
+		System.setProperty("java.home", runtimeDir.toString());
+		try (var in = SubmarineScene3D.class
+				.getResourceAsStream("/META-INF/native-image/searobots-fonts/fontconfig.bfc")) {
+			if (in != null) {
+				var libDir = runtimeDir.resolve("lib");
+				java.nio.file.Files.createDirectories(libDir);
+				var fc = libDir.resolve("fontconfig.bfc");
+				if (!java.nio.file.Files.exists(fc) || java.nio.file.Files.size(fc) == 0) {
+					var tmp = java.nio.file.Files.createTempFile(libDir, "fontconfig-", ".tmp");
+					java.nio.file.Files.copy(in, tmp, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+					try {
+						java.nio.file.Files.move(tmp, fc, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+					} catch (java.io.IOException moveEx) {
+						java.nio.file.Files.deleteIfExists(tmp);
+					}
+				}
+			}
+		} catch (java.io.IOException ignored) {
+			// Linux uses system libfontconfig directly and does not bundle fontconfig.bfc.
+		}
 	}
 
 	private static void loadIcons(AppSettings settings) {
@@ -1493,7 +1566,9 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 
 	private void runFreePatrol() {
 		long seed = standaloneSeed;
-		loadPatrol(() -> standaloneGenerator.generate(se.hirt.searobots.api.MatchConfig.withDefaults(seed)));
+		int vesselCount = Math.max(2, SimConfigState.currentRosterSize());
+		loadPatrol(() -> standaloneGenerator
+				.generate(se.hirt.searobots.api.MatchConfig.withDefaults(seed).withSubmarineCount(vesselCount)));
 	}
 
 	private void loadPatrol(java.util.function.Supplier<GeneratedWorld> source) {
@@ -1505,12 +1580,13 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		loadingStatus = new LoadingStatus(.04f, "Generating ocean and islands...");
 		var controllers = SimConfigState.currentControllers();
 		var vehicleConfigs = SimConfigState.currentVehicleConfigs();
+		var colors = SimConfigState.currentColors();
 		loadingWorker.submit(() -> {
 			try {
 				standaloneSimManager.stop();
 				var world = source.get();
 				if (!controllers.isEmpty())
-					standaloneSimManager.start(world, controllers, vehicleConfigs);
+					standaloneSimManager.start(world, controllers, vehicleConfigs, null, colors);
 				enqueue(() -> {
 					replayPath = null;
 					standaloneWorld = world;
@@ -1535,7 +1611,7 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 	 * palette's "Load latest replay" action.
 	 */
 	private void loadLatestReplay() {
-		java.nio.file.Path dir = java.nio.file.Path.of("replays");
+		java.nio.file.Path dir = SimulationManager.replayDirectory();
 		// The current live match is being recorded to an open, still-growing file; never
 		// offer it as "latest" or the reader would parse it mid-write.
 		var recording = standaloneSimManager.currentRecordingFile();
@@ -1598,6 +1674,7 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 	private void runCompetition() {
 		var names = SimConfigState.currentNames();
 		var factories = SimConfigState.currentFactories();
+		var colors = SimConfigState.currentColors();
 		if (factories.size() < 2) {
 			System.out.println("Need 2 ships for competition.");
 			return;
@@ -1695,7 +1772,7 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		// Use the current seed as the competition master seed
 		var format = se.hirt.searobots.engine.SubmarineCompetition.CompetitionFormat.standard(standaloneSeed);
 		System.out.printf("Competition master seed: %s%n", Long.toHexString(standaloneSeed));
-		activeCompetition.start(competitors, format);
+		activeCompetition.start(competitors, colors, format);
 	}
 
 	/**
@@ -1974,6 +2051,7 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			updateLoading(tpf);
 			return;
 		}
+		ensureDropCallback();
 		updateTerrainLoading();
 		updateLoading(tpf);
 		if (terrainGeometry == null)
@@ -2306,6 +2384,18 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		subNodes.clear();
 		teamLightsOut.clear();
 		deathPropSpin.clear();
+		bubbleEmitters.clear();
+		seenTorpedoes.clear();
+		tubeDoorOpenUntil.clear();
+		tubeDoorAngle.clear();
+		for (Geometry g : ellipsoidGeoms.values())
+			g.removeFromParent();
+		ellipsoidGeoms.clear();
+		for (Geometry[] arr : terrainPointGeoms.values()) {
+			for (Geometry g : arr)
+				g.removeFromParent();
+		}
+		terrainPointGeoms.clear();
 		for (Node n : trailNodes.values())
 			n.removeFromParent();
 		trailNodes.clear();
@@ -2325,6 +2415,8 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		routeBuffers.clear();
 		lastTrailTick = -1;
 		latestSnapshots = List.of();
+		latestTorpedoSnapshots = List.of();
+		pendingDetonations.clear();
 		completedTick = -1;
 
 		// Position orbit camera at first spawn
@@ -2378,6 +2470,13 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 	@Override
 	public void destroy() {
 		loadingWorker.shutdownNow();
+		if (standaloneSimManager != null)
+			standaloneSimManager.stop();
+		if (dropCallback != null) {
+			dropCallback.free();
+			dropCallback = null;
+			dropCallbackWindow = 0;
+		}
 		if (terrainWork != null && terrainWork.isDone()) {
 			try {
 				terrainWork.get().close();
@@ -2812,12 +2911,15 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 
 	private void updateCrosshair() {
 		var snapshots = latestSnapshots;
-		// Find any sub with a firing solution
+		// Prefer the selected vessel's firing solution if it has one; otherwise any sub's solution.
 		SubmarineSnapshot attacker = null;
 		for (var snap : snapshots) {
 			if (snap.firingSolution() != null) {
-				attacker = snap;
-				break;
+				if (attacker == null || snap.id() == selectedSubId) {
+					attacker = snap;
+				}
+				if (snap.id() == selectedSubId)
+					break;
 			}
 		}
 		if (attacker == null) {

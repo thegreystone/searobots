@@ -19,6 +19,8 @@
         <jme.version>3.8.1-stable</jme.version>
         <exec.mainClass>se.hirt.searobots.viewer.SubmarineScene3D</exec.mainClass>
         <shade.skip>false</shade.skip>
+        <lwjgl.native.os>windows</lwjgl.native.os>
+        <native.windows.subsystem>WINDOWS</native.windows.subsystem>
     </properties>
 
     <dependencies>
@@ -84,7 +86,46 @@
             </activation>
             <properties>
                 <exec.jvmArgs>-XstartOnFirstThread</exec.jvmArgs>
+                <lwjgl.native.os>macos</lwjgl.native.os>
             </properties>
+        </profile>
+        <profile>
+            <id>linux</id>
+            <activation>
+                <os>
+                    <name>linux</name>
+                </os>
+            </activation>
+            <properties>
+                <lwjgl.native.os>linux</lwjgl.native.os>
+            </properties>
+        </profile>
+        <profile>
+            <id>windows</id>
+            <activation>
+                <os>
+                    <family>windows</family>
+                </os>
+            </activation>
+            <build>
+                <plugins>
+                    <!-- Inert unless -Pnative activates the compile-no-fork execution.
+                         Links as a GUI-subsystem executable (no black console window on Explorer
+                         double-click) and embeds the multi-size icon + VS_VERSION_INFO resource. -->
+                    <plugin>
+                        <groupId>org.graalvm.buildtools</groupId>
+                        <artifactId>native-maven-plugin</artifactId>
+                        <version>1.1.19</version>
+                        <configuration>
+                            <buildArgs combine.children="append">
+                                <buildArg>-H:NativeLinkerOption=/SUBSYSTEM:${native.windows.subsystem}</buildArg>
+                                <buildArg>-H:NativeLinkerOption=/ENTRY:mainCRTStartup</buildArg>
+                                <buildArg>-H:NativeLinkerOption=${project.basedir}/src/windows/searobots-viewer.res</buildArg>
+                            </buildArgs>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
         </profile>
         <profile>
             <id>non-mac</id>
@@ -95,6 +136,73 @@
             </activation>
             <properties>
                 <exec.jvmArgs>-Ddummy=true</exec.jvmArgs>
+            </properties>
+        </profile>
+        <profile>
+            <id>native</id>
+            <properties>
+                <shade.skip>true</shade.skip>
+            </properties>
+            <build>
+                <resources>
+                    <resource>
+                        <directory>src/main/resources</directory>
+                    </resource>
+                    <resource>
+                        <directory>${java.home}/lib</directory>
+                        <includes>
+                            <include>fontconfig.bfc</include>
+                        </includes>
+                        <targetPath>META-INF/native-image/searobots-fonts</targetPath>
+                    </resource>
+                </resources>
+                <plugins>
+                    <plugin>
+                        <groupId>org.graalvm.buildtools</groupId>
+                        <artifactId>native-maven-plugin</artifactId>
+                        <version>1.1.19</version>
+                        <executions>
+                            <execution>
+                                <id>build-native</id>
+                                <goals>
+                                    <goal>compile-no-fork</goal>
+                                </goals>
+                                <phase>package</phase>
+                            </execution>
+                        </executions>
+                        <configuration>
+                            <imageName>searobots-viewer</imageName>
+                            <mainClass>se.hirt.searobots.viewer.SubmarineScene3D</mainClass>
+                            <fallback>false</fallback>
+                            <useArgFile>true</useArgFile>
+                            <buildArgs>
+                                <buildArg>--enable-native-access=ALL-UNNAMED</buildArg>
+                                <buildArg>-Djava.awt.headless=true</buildArg>
+                                <!-- Enable JFR in native builds (active on Linux/macOS SubstrateVM today;
+                                     Windows SubstrateVM in Oracle GraalVM 25 ignores jfr, handled gracefully
+                                     by SimulationJfrEvents' FlightRecorder.isAvailable() guard). -->
+                                <buildArg>--enable-monitoring=jfr</buildArg>
+                                <buildArg>-R:+FlightRecorder</buildArg>
+                                <!-- Cap Serial GC heap so worst-case full-GC pauses stay bounded on high-RAM hosts,
+                                     with a 512 MB floor to avoid setup-time heap-expansion Full GCs during terrain load. -->
+                                <buildArg>-R:MaxHeapSize=2g</buildArg>
+                                <buildArg>-R:MinHeapSize=512m</buildArg>
+                                <!-- Isolate build-host JVM from JMC / IDE attach probes that trigger RMI init. -->
+                                <buildArg>-J-XX:-UsePerfData</buildArg>
+                                <buildArg>-J-XX:+DisableAttachMechanism</buildArg>
+                                <buildArg>-H:IncludeResources=^(META-INF/)?${lwjgl.native.os}/(x64|arm64)/org/lwjgl/.*$</buildArg>
+                            </buildArgs>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <!-- Debug helper: `mvn package -Pnative,native-console -DskipTests` keeps stdout/stderr
+             attached to the parent terminal on Windows instead of /SUBSYSTEM:WINDOWS. -->
+        <profile>
+            <id>native-console</id>
+            <properties>
+                <native.windows.subsystem>CONSOLE</native.windows.subsystem>
             </properties>
         </profile>
     </profiles>

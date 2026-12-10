@@ -157,10 +157,15 @@ final class MapRenderer implements se.hirt.searobots.engine.SimulationListener {
 		fitBattleArea();
 		this.terrainImage = image;
 		this.submarines = List.of();
+		this.torpedoSnapshots = List.of();
+		this.knownTorpedoIds.clear();
 		this.trails = new Deque[0];
 		this.routes = new List[0];
 		this.simTick = 0;
 		this.pingAnimations.clear();
+		this.detectionHighlights.clear();
+		this.pingFixRecords.clear();
+		this.explosionAnimations.clear();
 	}
 
 	// Torpedo state
@@ -569,7 +574,8 @@ final class MapRenderer implements se.hirt.searobots.engine.SimulationListener {
 		g2.setStroke(new BasicStroke((float) (2.0 / pixelsPerMeter)));
 
 		var colors = new Color[] {new Color(60, 220, 120), new Color(220, 80, 80), new Color(80, 140, 255),
-				new Color(255, 180, 40), new Color(200, 80, 220), new Color(80, 220, 220)};
+				new Color(255, 180, 40), new Color(200, 80, 220), new Color(80, 220, 220), new Color(255, 125, 45),
+				new Color(210, 220, 230)};
 
 		var spawns = world.spawnPoints();
 		for (int i = 0; i < spawns.size(); i++) {

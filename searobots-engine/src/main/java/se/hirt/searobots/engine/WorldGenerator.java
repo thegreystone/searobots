@@ -209,49 +209,57 @@ public final class WorldGenerator {
 		int count = config.submarineCount();
 		double areaExtent = config.battleArea().extent();
 		// Subs spawn 2000-5000m apart: close enough for sonar contact
-		// within a reasonable time, far enough for tactical maneuvering
-		double minSeparation = 2000;
+		// within a reasonable time, far enough for tactical maneuvering.
+		// Progressively relax separation for larger fleets so every vessel gets
+		// a distinct, safe spawn point rather than overlapping on top of Ship 1.
+		double[] minSeparations = {2000, 1500, 1000, 600, 300};
 
 		var points = new ArrayList<Vec3>();
-		for (int attempts = 0; attempts < 1000 && points.size() < count; attempts++) {
-			double angle = rng.nextDouble() * Math.PI * 2;
-			double radius = areaExtent * 0.45 + rng.nextDouble() * areaExtent * 0.35;
-			double x = Math.cos(angle) * radius;
-			double y = Math.sin(angle) * radius;
+		for (int pass = 0; pass < minSeparations.length && points.size() < count; pass++) {
+			double minSeparation = minSeparations[pass];
+			// Keep pass 0 identical to the original ring so existing 2-sub seeds are deterministic.
+			double minRadiusFrac = pass == 0 ? 0.45 : 0.15;
+			double radiusSpanFrac = pass == 0 ? 0.35 : 0.70;
+			for (int attempts = 0; attempts < 1000 && points.size() < count; attempts++) {
+				double angle = rng.nextDouble() * Math.PI * 2;
+				double radius = areaExtent * minRadiusFrac + rng.nextDouble() * areaExtent * radiusSpanFrac;
+				double x = Math.cos(angle) * radius;
+				double y = Math.sin(angle) * radius;
 
-			if (!config.battleArea().contains(x, y))
-				continue;
+				if (!config.battleArea().contains(x, y))
+					continue;
 
-			double floorZ = terrain.elevationAt(x, y);
+				double floorZ = terrain.elevationAt(x, y);
 
-			// Floor must be deep enough for safe operations
-			if (floorZ > SPAWN_MIN_FLOOR_DEPTH)
-				continue;
+				// Floor must be deep enough for safe operations
+				if (floorZ > SPAWN_MIN_FLOOR_DEPTH)
+					continue;
 
-			// Spawn at a safe depth: midway between surface and floor,
-			// clamped to a reasonable range
-			double spawnDepth = Math.max(floorZ + SPAWN_MIN_CLEARANCE, -200);
-			spawnDepth = Math.min(spawnDepth, -80); // not too shallow
+				// Spawn at a safe depth: midway between surface and floor,
+				// clamped to a reasonable range
+				double spawnDepth = Math.max(floorZ + SPAWN_MIN_CLEARANCE, -200);
+				spawnDepth = Math.min(spawnDepth, -80); // not too shallow
 
-			// Must have enough clearance below
-			if (spawnDepth < floorZ + SPAWN_MIN_CLEARANCE)
-				continue;
+				// Must have enough clearance below
+				if (spawnDepth < floorZ + SPAWN_MIN_CLEARANCE)
+					continue;
 
-			// Must have at least one safe heading (no shallow water ahead)
-			if (Double.isNaN(findSafeHeading(terrain, x, y)))
-				continue;
+				// Must have at least one safe heading (no shallow water ahead)
+				if (Double.isNaN(findSafeHeading(terrain, x, y)))
+					continue;
 
-			boolean tooClose = false;
-			for (var p : points) {
-				if (p.horizontalDistanceTo(new Vec3(x, y, spawnDepth)) < minSeparation) {
-					tooClose = true;
-					break;
+				boolean tooClose = false;
+				for (var p : points) {
+					if (p.horizontalDistanceTo(new Vec3(x, y, spawnDepth)) < minSeparation) {
+						tooClose = true;
+						break;
+					}
 				}
-			}
-			if (tooClose)
-				continue;
+				if (tooClose)
+					continue;
 
-			points.add(new Vec3(x, y, spawnDepth));
+				points.add(new Vec3(x, y, spawnDepth));
+			}
 		}
 		return List.copyOf(points);
 	}

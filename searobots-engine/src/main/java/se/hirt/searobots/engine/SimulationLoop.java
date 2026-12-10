@@ -43,7 +43,8 @@ import java.util.function.Supplier;
 public final class SimulationLoop implements SimClock {
 
 	private static final Color[] SUB_COLORS = {new Color(60, 220, 120), new Color(220, 80, 80), new Color(80, 140, 255),
-			new Color(255, 180, 40), new Color(200, 80, 220), new Color(80, 220, 220)};
+			new Color(255, 180, 40), new Color(200, 80, 220), new Color(80, 220, 220), new Color(255, 125, 45),
+			new Color(210, 220, 230)};
 
 	public enum State {
 		CREATED, INITIALIZING, RUNNING, PAUSED, STOPPED
@@ -132,7 +133,7 @@ public final class SimulationLoop implements SimClock {
 	public void run(
 		GeneratedWorld world, List<SubmarineController> controllers, List<VehicleConfig> vehicleConfigs,
 		SimulationListener listener) {
-		run(world, controllers, vehicleConfigs, null, listener);
+		run(world, controllers, vehicleConfigs, null, null, listener);
 	}
 
 	/**
@@ -146,6 +147,23 @@ public final class SimulationLoop implements SimClock {
 	public void run(
 		GeneratedWorld world, List<SubmarineController> controllers, List<VehicleConfig> vehicleConfigs,
 		List<Double> headings, SimulationListener listener) {
+		run(world, controllers, vehicleConfigs, headings, null, listener);
+	}
+
+	/**
+	 * Run the simulation with optional per-entity headings and display colors.
+	 *
+	 * @param headings
+	 *            optional list of initial headings in radians, or null to use the default (face
+	 *            toward center). Individual entries may be Double.NaN to use the default for that
+	 *            entity.
+	 * @param colors
+	 *            optional list of per-entity display colors, or null to use the default palette.
+	 *            Individual entries may be null to fall back to the default palette for that slot.
+	 */
+	public void run(
+		GeneratedWorld world, List<SubmarineController> controllers, List<VehicleConfig> vehicleConfigs,
+		List<Double> headings, List<Color> colors, SimulationListener listener) {
 		Objects.requireNonNull(vehicleConfigs, "vehicleConfigs must not be null");
 		matchOutcome = null;
 		final long correlationId = SimulationJfrEvents.nextRunId();
@@ -157,6 +175,16 @@ public final class SimulationLoop implements SimClock {
 
 		var envSnapshot = new EnvironmentSnapshot(world.terrain(), world.thermalLayers(), world.currentField());
 		var matchContext = new MatchContext(config, world.terrain(), world.thermalLayers(), world.currentField());
+
+		// Disambiguate duplicate controller display names (e.g., "Ship Drone 1", "Ship Drone 2")
+		var baseNames = new ArrayList<String>(controllers.size());
+		var nameCounts = new java.util.HashMap<String, Integer>();
+		for (var ctrl : controllers) {
+			String baseName = SubmarineEntity.resolveDisplayName(ctrl);
+			baseNames.add(baseName);
+			nameCounts.merge(baseName, 1, Integer::sum);
+		}
+		var nameIndices = new java.util.HashMap<String, Integer>();
 
 		// Create entities at spawn points
 		entities.clear();
@@ -183,9 +211,23 @@ public final class SimulationLoop implements SimClock {
 				}
 			}
 			var vCfg = i < vehicleConfigs.size() ? vehicleConfigs.get(i) : VehicleConfig.submarine();
-			var entity = new SubmarineEntity(vCfg, i, controllers.get(i), spawn, heading,
-					SUB_COLORS[i % SUB_COLORS.length], config.startingHp());
-			entity.setTorpedoesRemaining(config.torpedoCount());
+			var effectiveSpawn = vCfg.surfaceLocked() ? new Vec3(spawn.x(), spawn.y(), 0.0) : spawn;
+			var controller = controllers.get(i);
+			String baseName = baseNames.get(i);
+			String displayName;
+			if (nameCounts.getOrDefault(baseName, 0) > 1) {
+				String suffix = " " + nameIndices.merge(baseName, 1, Integer::sum);
+				int maxBase = Math.max(0, SubmarineEntity.MAX_NAME_LENGTH - suffix.length());
+				String trimmedBase = baseName.length() > maxBase ? baseName.substring(0, maxBase).trim() : baseName;
+				displayName = trimmedBase + suffix;
+			} else {
+				displayName = baseName;
+			}
+			Color color = (colors != null && i < colors.size() && colors.get(i) != null) ? colors.get(i)
+					: SUB_COLORS[i % SUB_COLORS.length];
+			var entity = new SubmarineEntity(vCfg, i, controller, displayName, effectiveSpawn, heading, color,
+					config.startingHp());
+			entity.setTorpedoesRemaining(vCfg.surfaceLocked() ? 0 : config.torpedoCount());
 			entities.add(entity);
 		}
 
@@ -593,8 +635,9 @@ public final class SimulationLoop implements SimClock {
 					if (matchOutcome == null && (decidedAt >= 0 || tick + 1 == config.matchDurationTicks())) {
 						var results = new ArrayList<ControllerOutcome>(entities.size());
 						for (var entity : entities) {
+							int startingTorpedoes = entity.vehicleConfig().surfaceLocked() ? 0 : config.torpedoCount();
 							results.add(new ControllerOutcome(entity.hp(), entity.forfeited(),
-									config.torpedoCount() - entity.torpedoesRemaining(), cpuNanos[entity.id()],
+									startingTorpedoes - entity.torpedoesRemaining(), cpuNanos[entity.id()],
 									entity.forfeitReason()));
 						}
 						matchOutcome = new MatchOutcome(tick, List.copyOf(results));
@@ -723,21 +766,34 @@ public final class SimulationLoop implements SimClock {
 	}
 
 	/**
-	 * True once a multi-submarine match can no longer change outcome: at most one submarine is
-	 * still alive and no torpedo is still running. Any live torpedo counts, not only those of dead
-	 * submarines: the blast damage in {@link #handleDetonation} has no owner exemption and the
-	 * proximity fuse only spares the launcher for its first five seconds, so a lone survivor can
-	 * still be sunk by its own weapon. Solo runs (navigation scenarios) never end early.
+	 * True once a multi-vessel match can no longer change outcome: no torpedo is still running, and
+	 * at most one relevant vessel is still alive. When two or more non-surface-locked combatants
+	 * (submarines) entered the match, only those combatants determine the match outcome so
+	 * surviving surface drones do not keep a decided submarine battle running. When fewer than two
+	 * submarines are present (e.g. target practice against surface ships), all vessels count. Any
+	 * live torpedo still delays match end: the blast damage in {@link #handleDetonation} has no
+	 * owner exemption and the proximity fuse only spares the launcher for its first five seconds,
+	 * so a lone survivor can still be sunk by its own weapon. Solo runs (navigation scenarios)
+	 * never end early.
 	 */
 	static boolean matchDecided(List<SubmarineEntity> entities, List<TorpedoEntity> torpedoes) {
 		if (entities.size() < 2)
 			return false;
-		int alive = 0;
+		int totalCombatants = 0;
+		int aliveCombatants = 0;
+		int aliveAll = 0;
 		for (var e : entities) {
-			if (e.hp() > 0 && !e.forfeited())
-				alive++;
+			boolean alive = e.hp() > 0 && !e.forfeited();
+			if (alive)
+				aliveAll++;
+			if (!e.vehicleConfig().surfaceLocked()) {
+				totalCombatants++;
+				if (alive)
+					aliveCombatants++;
+			}
 		}
-		if (alive > 1)
+		int remaining = totalCombatants >= 2 ? aliveCombatants : aliveAll;
+		if (remaining > 1)
 			return false;
 		for (var t : torpedoes) {
 			if (t.alive())
