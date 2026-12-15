@@ -129,6 +129,11 @@ final class WreckEmissions {
 		}
 	}
 
+	/** Clears away every wreck emitter and surface oil slick. */
+	void clear() {
+		retain(Set.of());
+	}
+
 	private final class Wreck {
 		final Node sub;
 		final List<Spatial> parts = new ArrayList<>();
@@ -297,7 +302,7 @@ final class WreckEmissions {
 			e.setHighLife(life);
 			e.setLowLife(life * 0.5f);
 			e.setLocalTranslation(at);
-			e.updateGeometricState(); // so new particles start from here, not from where it was last frame
+			e.getWorldTransform(); // refresh world transform without triggering child-only updateGeometricState assertion
 			e.emitParticles(n);
 		}
 

@@ -247,6 +247,77 @@ class ShowreelPlanTest {
 		assertThrows(IllegalArgumentException.class, () -> ShowreelScout.parseShips("gemini:unknown"));
 	}
 
+	@Test
+	void continuousIntraSceneCameraSwitchesDefaultToSmoothTransitions() {
+		var plan = ShowreelPlan.create(index, 42, 85, LocalTime.of(15, 0));
+		List<Beat> beats = plan.beats();
+
+		Beat launch = find(beats, Shot.LAUNCH);
+		assertEquals(Entry.SMOOTH, launch.entry(),
+				"Switching from hunter target-lock onto bow launch on the same submarine should glide smoothly");
+
+		Beat impact = find(beats, Shot.IMPACT);
+		int impactIdx = beats.indexOf(impact);
+		if (impactIdx > 0 && (beats.get(impactIdx - 1).shot() == Shot.TORPEDO_CHASE
+				|| beats.get(impactIdx - 1).shot() == Shot.TERMINAL)) {
+			assertEquals(Entry.SMOOTH, impact.entry(),
+					"Switching from torpedo chase into over-the-shoulder impact on the same weapon should glide smoothly");
+		}
+
+		Beat blast = find(beats, Shot.DETONATION);
+		assertEquals(Entry.FLASH, blast.entry(), "Detonation impact retains its editorial flash cut");
+
+		Beat sinking = find(beats, Shot.SINKING);
+		assertEquals(Entry.SMOOTH, sinking.entry(),
+				"Submerged detonation flowing directly into sinking of the struck hull should glide smoothly");
+	}
+
+	@Test
+	void twinSalvoKillTracksLeadArrivingTorpedoIntoDetonation() {
+		var salvoIndex = new MatchIndex(survey, SyntheticMatch.RATE);
+		long leadBlast = SyntheticMatch.BLAST - Math.round(1.2 * SyntheticMatch.RATE);
+		long killBlast = SyntheticMatch.BLAST;
+		int leadTorp = 1001, killTorp = 1002;
+		for (long tick = 0; tick <= SyntheticMatch.END; tick++) {
+			int codexHp = tick >= killBlast ? 0 : (tick >= leadBlast ? 440 : 1000);
+			var subs = List.of(
+					new se.hirt.searobots.engine.SubmarineSnapshot(0, "Claude Sub", "Cl",
+							se.hirt.searobots.api.Pose.at(-1500, 0, -140, Math.PI / 2),
+							se.hirt.searobots.api.Velocity.ZERO, 5, java.awt.Color.CYAN, false, 1000, 1, 100, 0.5, 0, 0,
+							"", false, 8, List.of(), List.of(), List.of(), null, false),
+					new se.hirt.searobots.engine.SubmarineSnapshot(1, "Codex Sub", "Co",
+							se.hirt.searobots.api.Pose.at(1500, 0, -140, -Math.PI / 2),
+							se.hirt.searobots.api.Velocity.ZERO, 5, java.awt.Color.ORANGE, false, codexHp, 1, 100, 0.5,
+							0, 0, "", false, 8, List.of(), List.of(), List.of(), null, false));
+			var torps = new java.util.ArrayList<se.hirt.searobots.engine.TorpedoSnapshot>();
+			if (tick >= SyntheticMatch.LAUNCH && tick <= leadBlast) {
+				torps.add(new se.hirt.searobots.engine.TorpedoSnapshot(leadTorp, 0,
+						se.hirt.searobots.api.Pose.at(1480, 0, -140, Math.PI / 2), se.hirt.searobots.api.Velocity.ZERO,
+						20, java.awt.Color.CYAN, 100, tick == leadBlast, tick < leadBlast, 150, false, Double.NaN,
+						Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN,
+						Double.NaN, Double.NaN, ""));
+			}
+			if (tick >= SyntheticMatch.LAUNCH + 20 && tick <= killBlast) {
+				torps.add(new se.hirt.searobots.engine.TorpedoSnapshot(killTorp, 0,
+						se.hirt.searobots.api.Pose.at(1482, 4, -140, Math.PI / 2), se.hirt.searobots.api.Velocity.ZERO,
+						20, java.awt.Color.CYAN, 100, tick == killBlast, tick < killBlast, 150, false, Double.NaN,
+						Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN,
+						Double.NaN, Double.NaN, ""));
+			}
+			salvoIndex.onTick(tick, subs, torps);
+		}
+		salvoIndex.onMatchEnd();
+
+		var plan = ShowreelPlan.create(salvoIndex, 42, 85, LocalTime.of(15, 0));
+		Beat impact = find(plan.beats(), Shot.IMPACT);
+		Beat blast = find(plan.beats(), Shot.DETONATION);
+		assertEquals(leadTorp, impact.subject(),
+				"Salvo IMPACT must follow the lead arriving torpedo so an early blast never shakes around an unexploded trailing weapon");
+		assertEquals(leadBlast, blast.fromTick(), "DETONATION must start on the first salvo warhead hit");
+		assertTrue(blast.toTick(SyntheticMatch.RATE) >= killBlast + Math.round(0.5 * SyntheticMatch.RATE),
+				"DETONATION must hold long enough to capture the follow-up killing blow");
+	}
+
 	private static Beat find(List<Beat> beats, Shot shot) {
 		return beats.stream().filter(b -> b.shot() == shot).findFirst()
 				.orElseThrow(() -> new AssertionError("No " + shot + " beat"));

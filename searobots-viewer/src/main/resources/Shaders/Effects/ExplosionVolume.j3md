@@ -1,0 +1,54 @@
+MaterialDef Explosion Volume {
+    MaterialParameters {
+        Texture3D NoiseVolume -LINEAR
+        Float Age : 0.0
+        Float Phase : 0.0
+        Float Turbulence : 0.20
+        Float Glow : 1.0
+        Float Heat : 1.0
+        Float Quench : 0.0
+        Float CoreReach : 1.0
+        Float RollOffset : 0.0
+        Float Opacity : 0.65
+        Float Dissolve : 0.0
+        Float Collapse : 0.0
+        Float Froth : 0.0
+        Float AboveWater : 0.0
+        Float IsInferno : 0.0
+        Float IsCore : 0.0
+        Float IsCavity : 0.0
+        Float WaterHeight : 0.0
+        Vector3 LightDir
+        Vector3 AsymDir
+        Color BaseColor
+        Color CoreColor
+        Vector4Array FrontDirs
+        Vector4Array SubPulses
+        Vector4Array SubParams
+    }
+
+    Technique {
+        VertexShader GLSL310 GLSL300 GLSL150 GLSL120 GLSL100: Shaders/Effects/ExplosionVolume.vert
+        FragmentShader GLSL310 GLSL300 GLSL150 GLSL120 GLSL100: Shaders/Effects/ExplosionVolume.frag
+
+        WorldParameters {
+            WorldViewProjectionMatrix
+            WorldMatrix
+            CameraPosition
+            CameraDirection
+        }
+
+        Defines {
+            HAS_NOISE_VOLUME : NoiseVolume
+            HAS_MULTI_FRONTS : FrontDirs
+            HAS_SUB_PULSES : SubPulses
+        }
+
+        RenderState {
+            Blend Alpha
+            DepthTest On
+            DepthWrite Off
+            FaceCull Back
+        }
+    }
+}

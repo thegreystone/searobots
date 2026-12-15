@@ -244,8 +244,58 @@ public final class ShowreelPlan {
 		void add(Beat beat) {
 			if (beat.fromTick() < cursor)
 				throw new IllegalStateException("Beat " + beat.label() + " starts before the previous one ends");
+			if (!beats.isEmpty() && shouldSmoothWithinScene(beats.getLast(), beat)) {
+				beat = beat.withEntry(Entry.SMOOTH);
+			}
 			beats.add(beat);
 			cursor = beat.toTick(rate);
+		}
+
+		/**
+		 * Smooth spline transitions are the default whenever switching camera angles continuously
+		 * within the same local underwater scene (no time jump, no aerial/tactical mode change, and
+		 * the two shots frame the same or nearby vehicles).
+		 */
+		boolean shouldSmoothWithinScene(Beat prev, Beat next) {
+			if (next.entry() != Entry.CUT || next.card() != Card.NONE)
+				return false;
+			if (!isUnderwaterSceneShot(prev) || !isUnderwaterSceneShot(next))
+				return false;
+			if (next.fromTick() - prev.toTick(rate) > ticks(1.5))
+				return false;
+			if (sharesTrackedEntity(prev, next))
+				return true;
+			double[] p0 = approxPosition(prev, prev.toTick(rate));
+			double[] p1 = approxPosition(next, next.fromTick());
+			if (p0 == null || p1 == null)
+				return false;
+			double dx = p0[0] - p1[0], dy = p0[1] - p1[1], dz = p0[2] - p1[2];
+			return dx * dx + dy * dy + dz * dz <= 320.0 * 320.0;
+		}
+
+		static boolean isUnderwaterSceneShot(Beat b) {
+			return switch (b.shot()) {
+			case AERIAL, OUTRO, TACTICAL -> false;
+			case DETONATION -> b.focus() == null || b.focus()[2] <= -24.0;
+			default -> true;
+			};
+		}
+
+		static boolean sharesTrackedEntity(Beat a, Beat b) {
+			if (a.subject() >= 0 && (a.subject() == b.subject() || a.subject() == b.secondary()))
+				return true;
+			return a.secondary() >= 0 && (a.secondary() == b.subject() || a.secondary() == b.secondary());
+		}
+
+		double[] approxPosition(Beat b, long tick) {
+			if (b.focus() != null)
+				return b.focus();
+			int subId = b.subject() >= 0 && b.subject() < 1000 ? b.subject()
+					: (b.secondary() >= 0 && b.secondary() < 1000 ? b.secondary() : -1);
+			if (subId < 0)
+				return null;
+			var s = index.sampleAt(subId, tick);
+			return s != null ? new double[] {s.x(), s.y(), s.z()} : null;
 		}
 
 		/** A beat at constant speed. */
@@ -475,7 +525,8 @@ public final class ShowreelPlan {
 			// ── First salvo ──
 			long salvo = launches.stream().filter(l -> l.other() == shooter && l.tick() - opening.tick() < ticks(15))
 					.count();
-			add(beat("launch", Shot.LAUNCH, shooter, opening.subject(), 5.2, launchShot, 1, Entry.CUT,
+			Entry launchEntry = stalkLead > 0 ? Entry.SMOOTH : Entry.CUT;
+			add(beat("launch", Shot.LAUNCH, shooter, opening.subject(), 5.2, launchShot, 1, launchEntry,
 					"TORPEDOES AWAY|" + index.name(shooter) + " fires " + count(salvo)));
 			// The same shot carries on, slowed, as the camera picks up the weapon gliding past and
 			// swings round it
@@ -618,12 +669,17 @@ public final class ShowreelPlan {
 
 		/**
 		 * A torpedo strike: time-lapse up to it, the run in, the approach slowing to slow motion,
-		 * the blast on a flash, and, if it kills, the sinking, ending by {@code holdUntil}.
+		 * the blast on a flash, and, if it kills, the sinking, ending by {@code holdUntil}. When a
+		 * tight salvo lands two warheads within ~2.5 s on the same hull, the run-in follows the
+		 * first arriving weapon so an earlier sibling explosion never shakes the IMPACT camera
+		 * around an unexploded trailing torpedo.
 		 */
 		void strike(Event detonation, boolean kill, String sinkCaption, long holdUntil, boolean compactLeadIn) {
-			int torpedo = detonation.subject(), target = detonation.other();
-			long blast = detonation.tick();
-			// Over the weapon's shoulder into slow motion, landing on the detonation tick
+			int target = detonation.other();
+			Event leadBlow = earliestClusterHit(detonation);
+			int torpedo = leadBlow.subject();
+			long blast = leadBlow.tick();
+			// Over the weapon's shoulder into slow motion, landing on the first detonation tick
 			double impactSeconds = kill ? IMPACT_KILL : IMPACT_HIT, impactEnd = kill ? IMPACT_KILL_END : IMPACT_HIT_END;
 			long impactFrom = impactFrom(blast, kill);
 			double leadSeconds = kill ? 3.5 : 2.5;
@@ -634,18 +690,19 @@ public final class ShowreelPlan {
 					clampSeconds(approach - cursor, 30, 2.2, compactLeadIn ? 3.4 : 5.0), true, null);
 			if (impactFrom < cursor)
 				return; // already past it
-			if (lead && leadFrom >= cursor)
+			boolean hadLead = lead && leadFrom >= cursor;
+			if (hadLead)
 				add(beat(kill ? "chase" : "closing", kill ? Shot.TORPEDO_CHASE : Shot.TERMINAL, torpedo, target,
 						leadSeconds, leadFrom, 1, Entry.CUT, null));
-			add(new Beat("impact", Shot.IMPACT, torpedo, target, impactSeconds, impactFrom, 1, impactEnd, Entry.CUT,
-					Card.NONE, null, false, false, null, null));
-			// Land exactly on the detonation tick
+			add(new Beat("impact", Shot.IMPACT, torpedo, target, impactSeconds, impactFrom, 1, impactEnd,
+					hadLead ? Entry.SMOOTH : Entry.CUT, Card.NONE, null, false, false, null, null));
+			// Land exactly on the first detonation tick
 			cursor = Math.min(cursor, blast);
 			if (kill) {
-				var boom = blastBeat(detonation, true, null);
+				var boom = blastBeat(leadBlow, detonation, true, null);
 				double sink = Math.min(5, (holdUntil - boom.toTick(rate)) / (double) rate);
 				if (sink < 1.5) {
-					add(blastBeat(detonation, true, sinkCaption)); // no time to watch it sink
+					add(blastBeat(leadBlow, detonation, true, sinkCaption)); // no time to watch it sink
 				} else {
 					add(boom);
 					sinking(target, sinkCaption, sink);
@@ -653,14 +710,26 @@ public final class ShowreelPlan {
 				return;
 			}
 			// Count every hit landing while the blast is on screen (salvoes often arrive in pairs)
-			long blastEnd = blast + ticks(2.5);
+			long blastEnd = detonation.tick() + ticks(2.5);
 			long hitsInBeat = index.events(Kind.HIT).stream()
 					.filter(h -> h.subject() == target && h.tick() >= blast && h.tick() <= blastEnd).count();
 			String name = index.name(target);
-			add(blastBeat(detonation, false,
+			add(blastBeat(leadBlow, detonation, false,
 					hitsInBeat == 0 ? "NEAR MISS|" + name + " survives"
 							: (hitsInBeat > 1 ? "DOUBLE HIT|" : "DIRECT HIT|") + name + " hull at "
 									+ hullAfter(target, blastEnd) + "%"));
+		}
+
+		/**
+		 * Earliest damaging detonation on the same target submarine within 2.5 s before
+		 * {@code detonation}, so salvo approaches cut into DETONATION on first warhead impact.
+		 */
+		Event earliestClusterHit(Event detonation) {
+			long windowStart = Math.max(cursor + ticks(3), detonation.tick() - ticks(2.5));
+			return index.events(Kind.DETONATION).stream()
+					.filter(d -> d.other() == detonation.other() && d.tick() >= windowStart
+							&& d.tick() <= detonation.tick() && index.hit(d.subject()))
+					.min(Comparator.comparingLong(Event::tick)).orElse(detonation);
 		}
 
 		/** Where the over-the-shoulder run into a blast at {@code blast} starts. */
@@ -671,9 +740,24 @@ public final class ShowreelPlan {
 
 		/** The blast, on a flash, in slow motion. */
 		Beat blastBeat(Event detonation, boolean kill, String caption) {
-			return new Beat(kill ? "kill" : "hit", Shot.DETONATION, detonation.subject(), detonation.other(),
-					kill ? 3.2 : 3.5, detonation.tick(), kill ? 0.2 : 0.25, kill ? 0.8 : 1.0, Entry.FLASH, Card.NONE,
-					caption, false, false, new double[] {detonation.x(), detonation.y(), detonation.z()}, null);
+			return blastBeat(detonation, detonation, kill, caption);
+		}
+
+		Beat blastBeat(Event leadBlow, Event finalBlow, boolean kill, String caption) {
+			double startSpd = kill ? 0.2 : 0.25;
+			double endSpd = kill ? 0.8 : 1.0;
+			double dur = kill ? 3.2 : 3.5;
+			long spanTicks = Math.max(0L, finalBlow.tick() - leadBlow.tick());
+			if (spanTicks > 0L) {
+				startSpd = kill ? 0.25 : 0.30;
+				endSpd = kill ? 0.95 : 1.0;
+				double avgSpd = 0.5 * (startSpd + endSpd);
+				double neededSim = spanTicks / (double) rate + 0.75;
+				dur = Math.max(dur, Math.min(4.6, neededSim / avgSpd));
+			}
+			return new Beat(kill ? "kill" : "hit", Shot.DETONATION, leadBlow.subject(), finalBlow.other(), dur,
+					leadBlow.tick(), startSpd, endSpd, Entry.FLASH, Card.NONE, caption, false, false,
+					new double[] {leadBlow.x(), leadBlow.y(), leadBlow.z()}, null);
 		}
 
 		void sinking(int target, String caption, double seconds) {
