@@ -49,6 +49,10 @@ public final class TorpedoPhysics {
 	// Game-calibrated fin drag: lift-induced loss plus profile loss at large deflections.
 	private static final double INDUCED_DRAG_FACTOR = 0.002;
 	private static final double FIN_PROFILE_DRAG_FACTOR = 0.02;
+	// Hydrodynamic damping time constant (s) for blast-induced angular tumble above normal fin steering rates.
+	private static final double BLAST_TUMBLE_TAU = 0.42;
+	// Effective broadside cylinder crossflow drag (kg/m) on a 5m x 0.5m hull inside a moving blast wake.
+	private static final double BLAST_CROSSFLOW_DRAG_COEFF = 210.0;
 	private static final int MAX_TERRAIN_BROADPHASE_CORNERS = 256;
 
 	/**
@@ -109,12 +113,13 @@ public final class TorpedoPhysics {
 		}
 		torp.setActualThrottle(actualThrottle);
 
-		// 3. Control surface slew (faster than submarine: small fins, less inertia)
-		double controlSlewRate = 1.5; // faster than sub's 0.57
+		// 3. Control surface slew (faster than submarine: small fins, less inertia; degraded when blast-damaged)
+		double authority = torp.controlAuthority();
+		double controlSlewRate = 1.5 * (0.35 + 0.65 * authority); // faster than sub's 0.57
 		double maxControlChange = controlSlewRate * dt;
 
 		double actualRudder = torp.actualRudder();
-		double cmdRudder = torp.cmdRudder();
+		double cmdRudder = Math.clamp(torp.cmdRudder() * authority + torp.rudderBias(), -1.0, 1.0);
 		if (cmdRudder > actualRudder) {
 			actualRudder = Math.min(actualRudder + maxControlChange, cmdRudder);
 		} else {
@@ -123,7 +128,7 @@ public final class TorpedoPhysics {
 		torp.setActualRudder(actualRudder);
 
 		double actualPlanes = torp.actualSternPlanes();
-		double cmdPlanes = torp.cmdSternPlanes();
+		double cmdPlanes = Math.clamp(torp.cmdSternPlanes() * authority + torp.sternPlanesBias(), -1.0, 1.0);
 		if (cmdPlanes > actualPlanes) {
 			actualPlanes = Math.min(actualPlanes + maxControlChange, cmdPlanes);
 		} else {
@@ -138,16 +143,69 @@ public final class TorpedoPhysics {
 
 		// 4. Thrust and drag. A hard turn must spend speed as well as angular authority;
 		// stalled fins still incur profile drag even after their lift has fallen.
+		// Buckled casing or flooded propulsion shroud on blast-damaged torpedoes adds form drag.
 		double rudderSin = Math.sin(rudderAngle), planesSin = Math.sin(planesAngle);
 		double finDrag = 0.5 * WATER_DENSITY * (INDUCED_DRAG_FACTOR
 				* (cfg.rudderArea() * rudderCl * rudderCl + cfg.planesArea() * planesCl * planesCl)
 				+ FIN_PROFILE_DRAG_FACTOR
 						* (cfg.rudderArea() * rudderSin * rudderSin + cfg.planesArea() * planesSin * planesSin));
+		double damageDrag = torp.disabled() ? 15.0 : (1.0 - authority) * 2.5;
 		double thrust = cfg.maxThrust() * actualThrottle;
 		double speed = torp.speed();
-		double drag = (cfg.dragCoeff() + finDrag) * speed * Math.abs(speed);
+		double drag = (cfg.dragCoeff() + damageDrag + finDrag) * speed * Math.abs(speed);
 		speed = Math.max(0, speed + (thrust - drag) / cfg.massSurge() * dt);
 		torp.setSpeed(speed);
+
+		// 4b. 3D blast-slip hydrodynamics: transfer nose-aligned slip into axial speed (preserving 3D velocity),
+		// apply stabilizing tail-fin weathervane torque into the crossflow, and damp lateral/vertical slip via drag.
+		double preYawRate = torp.yawRate();
+		double prePitchRate = torp.pitchRate();
+		double driftVx = torp.driftVx();
+		double driftVy = torp.driftVy();
+		double driftVz = torp.driftVz();
+		if (driftVx != 0.0 || driftVy != 0.0 || driftVz != 0.0) {
+			double curH = torp.heading();
+			double curP = torp.pitch();
+			double cSinH = Math.sin(curH), cCosH = Math.cos(curH);
+			double cSinP = Math.sin(curP), cCosP = Math.cos(curP);
+			double fwdX = cSinH * cCosP, fwdY = cCosH * cCosP, fwdZ = cSinP;
+			double rightX = cCosH, rightY = -cSinH;
+			double upX = -cSinH * cSinP, upY = -cCosH * cSinP, upZ = cCosP;
+
+			double axialTransfer = Math.max(-speed, driftVx * fwdX + driftVy * fwdY + driftVz * fwdZ);
+			if (axialTransfer != 0.0) {
+				speed += axialTransfer;
+				torp.setSpeed(speed);
+				driftVx -= axialTransfer * fwdX;
+				driftVy -= axialTransfer * fwdY;
+				driftVz -= axialTransfer * fwdZ;
+			}
+
+			double vSide = driftVx * rightX + driftVy * rightY;
+			double vUp = driftVx * upX + driftVy * upY + driftVz * upZ;
+			double driftMag = Math.sqrt(driftVx * driftVx + driftVy * driftVy + driftVz * driftVz);
+			double flowSpeed = Math.hypot(speed, driftMag);
+			if (flowSpeed > 0.5 && driftMag > 1e-5) {
+				double beta = Math.atan2(vSide, Math.max(0.5, speed));
+				double alpha = Math.atan2(vUp, Math.max(0.5, speed));
+				double finStability = 0.55 + 0.45 * authority;
+				double wvAccelScale = 4.5 * Math.min(1.0, flowSpeed / 10.0) * finStability;
+				preYawRate += (wvAccelScale * beta / Math.max(0.5, Math.abs(cCosP))) * dt;
+				prePitchRate += (wvAccelScale * alpha) * dt;
+			}
+
+			double crossflowDecay = Math
+					.exp(-(1.8 + 0.06 * speed + (BLAST_CROSSFLOW_DRAG_COEFF / cfg.massSway()) * driftMag) * dt);
+			driftVx *= crossflowDecay;
+			driftVy *= crossflowDecay;
+			driftVz *= crossflowDecay;
+			if (driftMag * crossflowDecay < 1e-4) {
+				driftVx = 0.0;
+				driftVy = 0.0;
+				driftVz = 0.0;
+			}
+			torp.setDriftVelocity(driftVx, driftVy, driftVz);
+		}
 
 		// 5. Steering authority. Pitch responds faster than yaw, but has comparable steady
 		// authority. Both axes share one budget for changing the direction of travel.
@@ -177,7 +235,7 @@ public final class TorpedoPhysics {
 
 		double pitch = torp.pitch();
 		double pitchLimit = Math.PI / 3; // max 60 deg
-		double previousPitchRate = torp.pitchRate();
+		double previousPitchRate = prePitchRate;
 		if ((pitch >= pitchLimit && pitchRateSteady > 0) || (pitch <= -pitchLimit && pitchRateSteady < 0))
 			pitchRateSteady = 0;
 		if ((pitch >= pitchLimit && previousPitchRate > 0) || (pitch <= -pitchLimit && previousPitchRate < 0))
@@ -199,10 +257,32 @@ public final class TorpedoPhysics {
 		}
 
 		// Unequal response times must not briefly double the budget when switching axes.
-		// Preserve naturally decaying prior motion, including rotation of a stopped hull.
+		// Preserve naturally decaying prior motion, including rotation of a stopped hull;
+		// excess blast-induced angular tumble above steeringBudget damps rapidly via broadside water drag.
 		double yawRetention = Math.exp(-dt / tau), pitchRetention = Math.exp(-dt / pitchTau);
-		double retainedYaw = torp.yawRate() * yawRetention;
-		double retainedPitch = previousPitchRate * pitchRetention;
+		double blastShock = torp.blastShockSeconds();
+		double retainedYaw;
+		double retainedPitch;
+		if (blastShock > 0.0) {
+			torp.setBlastShockSeconds(blastShock - dt);
+			double tumbleRetention = Math.exp(-dt / BLAST_TUMBLE_TAU);
+			double prevDirRate = Math.hypot(preYawRate * cosPitch, previousPitchRate);
+			if (torp.disabled()) {
+				retainedYaw = preYawRate * tumbleRetention;
+				retainedPitch = previousPitchRate * tumbleRetention;
+			} else if (prevDirRate > steeringBudget && prevDirRate > 1e-9) {
+				double normalFrac = steeringBudget / prevDirRate;
+				double excessFrac = 1.0 - normalFrac;
+				retainedYaw = preYawRate * (normalFrac * yawRetention + excessFrac * tumbleRetention);
+				retainedPitch = previousPitchRate * (normalFrac * pitchRetention + excessFrac * tumbleRetention);
+			} else {
+				retainedYaw = preYawRate * yawRetention;
+				retainedPitch = previousPitchRate * pitchRetention;
+			}
+		} else {
+			retainedYaw = preYawRate * yawRetention;
+			retainedPitch = previousPitchRate * pitchRetention;
+		}
 		double yawRate = retainedYaw + yawRateSteady * (1 - yawRetention);
 		double pitchRate = retainedPitch + pitchRateSteady * (1 - pitchRetention);
 		// Inward pitch motion increases yaw's contribution to spatial curvature. Bound the
@@ -241,8 +321,12 @@ public final class TorpedoPhysics {
 			verticalSpeed += netVertical * dt;
 			verticalSpeed *= Math.exp(-2.0 * dt); // vertical damping
 		} else {
-			// Below minimum speed: lift fails, torpedo sinks
+			// Below minimum speed: lift fails, torpedo sinks; heavy warhead nose tips disabled duds gently nose-down
 			verticalSpeed -= TorpedoEntity.sinkAcceleration() * dt;
+			if (torp.disabled()) {
+				double sinkPitch = -0.35; // ~20 deg nose-down trim
+				torp.setPitch(torp.pitch() + (sinkPitch - torp.pitch()) * (1.0 - Math.exp(-0.8 * dt)));
+			}
 		}
 
 		// Vertical drag
@@ -256,9 +340,9 @@ public final class TorpedoPhysics {
 		double cosP = Math.cos(torp.pitch());
 		double sinP = Math.sin(torp.pitch());
 
-		double vx = speed * sinH * cosP;
-		double vy = speed * cosH * cosP;
-		double vz = speed * sinP + verticalSpeed;
+		double vx = speed * sinH * cosP + driftVx;
+		double vy = speed * cosH * cosP + driftVy;
+		double vz = speed * sinP + verticalSpeed + driftVz;
 
 		// Apply ocean current
 		double depth = torp.z();
@@ -277,14 +361,24 @@ public final class TorpedoPhysics {
 			newZ = 0;
 			// Remove upward heave without inventing a downward counter-velocity for pitched surge.
 			torp.setVerticalSpeed(Math.min(0, verticalSpeed));
+			if (driftVz > 0) {
+				driftVz = 0;
+				torp.setDriftVelocity(driftVx, driftVy, 0);
+			}
 		}
 
-		// 10. Terrain collision: torpedo DETONATES on impact (can damage nearby subs)
+		// 10. Terrain collision: live torpedoes detonate on impact; blast-disabled duds break up silently
 		if (terrain != null) {
 			var contact = firstTerrainContact(previousPosition, new Vec3(newX, newY, newZ), previousHeading, heading,
 					previousPitch, torp.pitch(), cfg, terrain);
 			if (contact != null) {
-				torp.detonate(); // detonate, not just kill
+				if (torp.isCookingOff()) {
+					torp.detonateSympathetically();
+				} else if (torp.disabled()) {
+					torp.kill();
+				} else {
+					torp.detonate(); // detonate, not just kill
+				}
 				torp.setX(contact.position().x());
 				torp.setY(contact.position().y());
 				torp.setZ(contact.position().z());

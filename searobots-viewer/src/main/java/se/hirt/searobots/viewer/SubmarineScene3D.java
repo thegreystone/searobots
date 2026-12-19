@@ -2732,10 +2732,10 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			}
 		}
 
-		// Target/intercept info line
+		// Target/intercept info line (omitted once knocked out)
 		String targetLine = "";
 		double tx = ts.targetX(), ty = ts.targetY(), tz = ts.targetZ();
-		if (!Double.isNaN(tx) && !Double.isNaN(ty)) {
+		if (ts.hp() > 0 && !Double.isNaN(tx) && !Double.isNaN(ty)) {
 			double dx = tx - pos.x();
 			double dy = ty - pos.y();
 			double dist = Math.sqrt(dx * dx + dy * dy);
@@ -2746,11 +2746,22 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			targetLine = String.format("Target: %03.0f\u00b0  %.0fm  Depth: %.0fm", bearing, dist, tgtDepth);
 		}
 
+		String healthTag;
+		if (ts.hp() <= 0) {
+			healthTag = "   [DISABLED - SINKING]";
+		} else if (ts.controlAuthority() < 0.995) {
+			healthTag = String.format("   [FINS %.0f%%]", ts.controlAuthority() * 100.0);
+		} else if (ts.hp() < TorpedoSnapshot.DEFAULT_MAX_HP) {
+			healthTag = "   [SHOCKED]";
+		} else {
+			healthTag = "";
+		}
+
 		hudText.setText(String.format(
-				"TORPEDO #%d  /  %s\n" + "Speed %.1f m/s   Depth %.0f m\n"
+				"TORPEDO #%d  /  %s\n" + "HP %d/%d%s\n" + "Speed %.1f m/s   Depth %.0f m\n"
 						+ "Heading %03.0f\u00b0   Pitch %+.1f\u00b0\n" + "Fuel %.0f s   Noise %.0f dB\n%s",
-				ts.id(), ownerName, ts.speed(), -pos.z(), hdgDeg, pitchDeg, ts.fuelRemaining(), ts.sourceLevelDb(),
-				targetLine));
+				ts.id(), ownerName, ts.hp(), TorpedoSnapshot.DEFAULT_MAX_HP, healthTag, ts.speed(), -pos.z(), hdgDeg,
+				pitchDeg, ts.fuelRemaining(), ts.sourceLevelDb(), targetLine));
 		tacticalText.setText("");
 	}
 
@@ -3600,9 +3611,11 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 				torpNode.setLocalTranslation(currentPos.interpolateLocal(targetPos, lerpFactor));
 				turnToward(torpNode, targetRot, lerpFactor);
 			}
-			// Spin the torpedo's contra-rotating propellers in proportion to speed, the aft one the other way
+			TorpedoRing.setPowered(torpNode, ts.color(), ts.hp() > 0, TEAM_LIGHT_LEVEL, TEAM_LIGHT_GLOW);
+			// Spin the torpedo's contra-rotating propellers in proportion to speed (freewheeling slowly if knocked out)
 			if (ts.speed() > 1) {
-				float spin = tpf * (float) ts.speed() * 0.4f;
+				float spinRate = ts.hp() > 0 ? 0.4f : 0.07f;
+				float spin = tpf * (float) ts.speed() * spinRate;
 				Spatial torpProp = findChild(torpNode, "Propeller"), torpPropAft = findChild(torpNode, "PropellerAft");
 				if (torpProp != null)
 					torpProp.rotate(0, spin, 0);
@@ -3653,7 +3666,8 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			var simLoop = getActiveSim();
 			boolean paused = effectsPaused(simLoop);
 			torpBub.setEnabled(!paused);
-			torpBub.setParticlesPerSec(paused ? 0 : Math.max(0, (int) (ts.speed() * 4)));
+			int wakeRate = ts.hp() > 0 ? Math.max(0, (int) (ts.speed() * 4)) : 0;
+			torpBub.setParticlesPerSec(paused ? 0 : wakeRate);
 			// Torpedo collision cylinder (B key)
 			Geometry torpCollGeom = torpedoCollisionGeoms.get(ts.id());
 			if (torpCollGeom == null) {
@@ -3703,7 +3717,8 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 					break;
 				}
 			}
-			if (selTorp != null && !Double.isNaN(selTorp.targetX()) && !Double.isNaN(selTorp.targetY())) {
+			if (selTorp != null && selTorp.hp() > 0 && !Double.isNaN(selTorp.targetX())
+					&& !Double.isNaN(selTorp.targetY())) {
 				float ix = (float) selTorp.targetX();
 				float iy = (float) (Double.isNaN(selTorp.targetZ()) ? selTorp.pose().position().z()
 						: selTorp.targetZ());
@@ -3743,7 +3758,8 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			for (var s : d.submarines())
 				subHit |= s.pose().position().distanceTo(tPos) < EXPLOSION_HIT_RANGE;
 			var blast = explosions.spawn(new Vector3f((float) tPos.x(), (float) tPos.z(), (float) -tPos.y()), torpFwd,
-					new ColorRGBA(ec.getRed() / 255f, ec.getGreen() / 255f, ec.getBlue() / 255f, 1f), subHit);
+					new ColorRGBA(ec.getRed() / 255f, ec.getGreen() / 255f, ec.getBlue() / 255f, 1f), subHit,
+					(float) d.torpedo().detonationYield());
 			if (capture != null)
 				capture.onDetonation(blast, subHit);
 		}

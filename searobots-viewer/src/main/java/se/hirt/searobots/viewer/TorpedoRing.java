@@ -35,6 +35,7 @@ import com.jme3.math.FastMath;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
+import com.jme3.scene.Spatial;
 import com.jme3.scene.VertexBuffer;
 import com.jme3.util.BufferUtils;
 
@@ -92,5 +93,18 @@ public final class TorpedoRing {
 		ring.setMaterial(m);
 		torpedo.attachChild(ring);
 		return ring;
+	}
+
+	/** Powers a torpedo's team band on or extinguishes its glow when knocked out ({@code 0 HP}). */
+	public static void setPowered(Spatial torpedoRoot, java.awt.Color color, boolean powered, float level, float glow) {
+		if (!(torpedoRoot instanceof Node node))
+			return;
+		Spatial s = node.getChild("TeamRing");
+		if (s instanceof Geometry ring && ring.getMaterial() != null) {
+			ColorRGBA c = new ColorRGBA(color.getRed() / 255f, color.getGreen() / 255f, color.getBlue() / 255f, 1f);
+			Material m = ring.getMaterial();
+			m.setColor("Color", c.mult(powered ? level : 0.22f));
+			m.setColor("GlowColor", powered ? c.mult(glow) : ColorRGBA.Black);
+		}
 	}
 }

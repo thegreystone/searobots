@@ -522,12 +522,14 @@ public final class ShowreelPlan {
 				add(beat("target lock", Shot.HERO, shooter, targetSub, 2.4, closeUntil, 1, Entry.CUT, null));
 			}
 
-			// ── First salvo ──
-			long salvo = launches.stream().filter(l -> l.other() == shooter && l.tick() - opening.tick() < ticks(15))
+			// ── Opening launch ──
+			long salvo = launches.stream().filter(l -> l.other() == shooter && l.tick() - opening.tick() < ticks(5))
 					.count();
+			String launchCaption = salvo > 1 ? "TORPEDOES AWAY|" + index.name(shooter) + " fires a salvo"
+					: "TORPEDO AWAY|" + index.name(shooter) + " opens fire";
 			Entry launchEntry = stalkLead > 0 ? Entry.SMOOTH : Entry.CUT;
 			add(beat("launch", Shot.LAUNCH, shooter, opening.subject(), 5.2, launchShot, 1, launchEntry,
-					"TORPEDOES AWAY|" + index.name(shooter) + " fires " + count(salvo)));
+					launchCaption));
 			// The same shot carries on, slowed, as the camera picks up the weapon gliding past and
 			// swings round it
 			add(beat("torpedo", Shot.LAUNCH, shooter, opening.subject(), 5, cursor, 0.5, Entry.CONTINUE, null));
@@ -819,10 +821,6 @@ public final class ShowreelPlan {
 
 		double clampSeconds(long span, double speed, double min, double max) {
 			return Math.max(min, Math.min(max, span / (double) rate / speed));
-		}
-
-		static String count(long n) {
-			return n == 1 ? "a torpedo" : n == 2 ? "a pair" : "a salvo of " + n;
 		}
 	}
 

@@ -52,6 +52,7 @@ public final class HullGeometry {
 	// A feeder ship has a broad transom and bulbous bow, so its enclosing ellipsoid is longer
 	// and wider than the 150 x 30 m nominal hull. Superstructure is outside this water-contact hull.
 	private static final Envelope SURFACE_SHIP = new Envelope(90, 19, 7, 1, -2.5);
+	private static final Envelope TORPEDO = new Envelope(2.5, 0.25, 0.25, 0, 0);
 	private static final Vec3[] SUBMARINE_SAMPLE_POINTS = buildSubmarineSamplePoints(1.0, 1.0);
 	private static final Vec3[] SURFACE_SHIP_SAMPLE_POINTS = SURFACE_SHIP.terrainSamplePoints();
 
@@ -294,6 +295,16 @@ public final class HullGeometry {
 	 */
 	public static double distanceToHull(TorpedoEntity torp, SubmarineEntity sub) {
 		return distanceToHull(torp.x(), torp.y(), torp.z(), sub);
+	}
+
+	/**
+	 * Distance from a point (e.g. a blast epicenter) to a torpedo's body ellipsoid.
+	 */
+	public static double distanceToTorpedo(double px, double py, double pz, TorpedoEntity torp) {
+		var cfg = torp.vehicleConfig();
+		Envelope env = (cfg.hullHalfLength() == 2.5 && cfg.hullHalfBeam() == 0.25) ? TORPEDO
+				: new Envelope(cfg.hullHalfLength(), cfg.hullHalfBeam(), cfg.hullHalfBeam(), 0, 0);
+		return distanceToHull(px, py, pz, torp.x(), torp.y(), torp.z(), torp.heading(), torp.pitch(), env);
 	}
 
 	/**

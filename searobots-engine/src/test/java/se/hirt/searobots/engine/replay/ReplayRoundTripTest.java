@@ -193,7 +193,7 @@ class ReplayRoundTripTest {
 		var torp = new TorpedoSnapshot(1001, 0, new Pose(new Vec3(200.0, 300.0, -180.0), 0.75, 0.05, 0.0),
 				new Velocity(new Vec3(23.0, 0.0, 0.5), new Vec3(0, 0.04, -0.07)), 23.0, new Color(255, 80, 80), 220.5,
 				false, true, 140.0, false, 1000.0, 2000.0, -200.0, Double.NaN, Double.NaN, Double.NaN, Double.NaN,
-				Double.NaN, 1100.0, 2100.0, -195.0, "TERMINAL");
+				Double.NaN, 1100.0, 2100.0, -195.0, "TERMINAL", 84, 0.7376, 0.52);
 
 		var live = new CaptureListener();
 		try (var writer = new ReplayWriter(config, List.of(new Vec3(0, 0, -100)), file)) {
@@ -233,7 +233,7 @@ class ReplayRoundTripTest {
 		var torp = new TorpedoSnapshot(1001, 0, new Pose(new Vec3(200.0, 300.0, -180.0), 0.75, 0.05, 0.0),
 				new Velocity(new Vec3(23.0, 0.0, 0.5), new Vec3(0, 0.04, -0.07)), 23.0, new Color(255, 80, 80), 220.5,
 				false, true, 140.0, false, 1000.0, 2000.0, -200.0, Double.NaN, Double.NaN, Double.NaN, Double.NaN,
-				Double.NaN, 1100.0, 2100.0, -195.0, "TERMINAL");
+				Double.NaN, 1100.0, 2100.0, -195.0, "TERMINAL", 84, 0.7376, 0.52);
 
 		try (var writer = new ReplayWriter(config, List.of(new Vec3(0, 0, -100)), v2File)) {
 			writer.onTick(0, List.of(sub), List.of(torp));
@@ -367,6 +367,9 @@ class ReplayRoundTripTest {
 		assertEquals(a.alive(), b.alive(), ctx + " alive");
 		assertEquals(a.pingRequested(), b.pingRequested(), ctx + " ping");
 		assertEquals(a.diagPhase(), b.diagPhase(), ctx + " phase");
+		assertEquals(a.hp(), b.hp(), ctx + " hp");
+		assertClose(a.controlAuthority(), b.controlAuthority(), ctx + " controlAuthority");
+		assertClose(a.detonationYield(), b.detonationYield(), ctx + " detonationYield");
 		assertPose(a.pose(), b.pose(), ctx);
 		assertVelocity(a.velocity(), b.velocity(), ctx);
 		assertClose(a.speed(), b.speed(), ctx + " speed");

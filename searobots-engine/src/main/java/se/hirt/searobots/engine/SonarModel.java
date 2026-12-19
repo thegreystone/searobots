@@ -219,7 +219,7 @@ public final class SonarModel {
 				if (!torp.alive() || torp.inTube())
 					continue;
 				double torpFlowSpeed = Math.hypot(torp.speed(), torp.verticalSpeed());
-				boolean torpPowered = torp.actualThrottle() > 0 && torp.fuelRemaining() > 0;
+				boolean torpPowered = !torp.disabled() && torp.actualThrottle() > 0 && torp.fuelRemaining() > 0;
 				var contact = passiveDetect(tick, sensorNoiseFor(tick, listener.id(), torp.id()), listener.x(),
 						listener.y(), listener.z(), listener.heading(), listener.sourceLevelDb(),
 						listener.vehicleConfig().sonarSelfNoiseOffsetDb(), torp.x(), torp.y(), torp.z(),
@@ -249,7 +249,7 @@ public final class SonarModel {
 
 		// Third: compute contacts FOR torpedo listeners (torpedoes hear subs)
 		for (var torp : torpedoes) {
-			if (!torp.alive() || torp.inTube())
+			if (!torp.alive() || torp.inTube() || torp.disabled())
 				continue;
 			var passive = new ArrayList<SonarContact>();
 			var active = new ArrayList<SonarContact>();
@@ -312,7 +312,8 @@ public final class SonarModel {
 	}
 
 	private static boolean isPinging(TorpedoEntity torp) {
-		return torp.pingRequested() && torp.activeSonarCooldown() <= 0 && torp.alive() && !torp.inTube();
+		return torp.pingRequested() && torp.activeSonarCooldown() <= 0 && torp.alive() && !torp.inTube()
+				&& !torp.disabled();
 	}
 
 	public Map<Integer, SonarResult> computeContacts(

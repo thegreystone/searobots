@@ -646,15 +646,19 @@ final class MapRenderer implements se.hirt.searobots.engine.SimulationListener {
 			diamond.closePath();
 
 			Color c = torp.color();
-			g2.setColor(new Color(c.getRed(), c.getGreen(), c.getBlue(), 220));
+			boolean disabled = torp.hp() <= 0;
+			g2.setColor(
+					disabled ? new Color(130, 138, 148, 135) : new Color(c.getRed(), c.getGreen(), c.getBlue(), 220));
 			g2.fill(diamond);
-			g2.setColor(new Color(255, 255, 255, 200));
+			g2.setColor(new Color(255, 255, 255, disabled ? 95 : 200));
 			g2.setStroke(new BasicStroke((float) (1.0 / pixelsPerMeter)));
 			g2.draw(diamond);
 
-			// Heading line (shows direction of travel)
-			g2.setColor(new Color(255, 200, 50, 180));
-			g2.draw(new Line2D.Double(0, size * 0.8, 0, size * 2.0));
+			// Heading line (shows active direction of travel; omitted once knocked out and sinking)
+			if (!disabled) {
+				g2.setColor(new Color(255, 200, 50, 180));
+				g2.draw(new Line2D.Double(0, size * 0.8, 0, size * 2.0));
+			}
 
 			g2.setTransform(saved);
 

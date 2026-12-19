@@ -442,9 +442,39 @@ public final class SimulationLoop implements SimClock {
 							continue;
 						}
 
+						// Sympathetically ignited warhead cooking off: guidance is dead; detonate at partial yield once delay elapses
+						if (torp.isCookingOff()) {
+							var physicsEvent = SimulationJfrEvents.beginPhase();
+							try {
+								torpedoPhysics.step(torp, dt, world.terrain(), world.currentField(),
+										config.battleArea());
+							} finally {
+								SimulationJfrEvents.finishPhase(physicsEvent, "torpedo physics", correlationId,
+										config.worldSeed(), tick, torp, entities.size(), torpedoes.size());
+							}
+							if (torp.alive() && !torp.detonated() && torp.advanceCookOff()) {
+								torp.detonateSympathetically();
+								handleDetonation(torp, entities, torpedoes, config, false, torp.detonationYield());
+							}
+							continue;
+						}
+
+						// Blast-disabled dud: motor, guidance, and fuze are dead; physics coasts it down to sink inertly
+						if (torp.disabled()) {
+							var physicsEvent = SimulationJfrEvents.beginPhase();
+							try {
+								torpedoPhysics.step(torp, dt, world.terrain(), world.currentField(),
+										config.battleArea());
+							} finally {
+								SimulationJfrEvents.finishPhase(physicsEvent, "torpedo physics", correlationId,
+										config.worldSeed(), tick, torp, entities.size(), torpedoes.size());
+							}
+							continue;
+						}
+
 						// Manual detonation request
 						if (torp.detonateRequested()) {
-							handleDetonation(torp, entities, config, false);
+							handleDetonation(torp, entities, torpedoes, config, false, 1.0);
 							continue;
 						}
 
@@ -526,7 +556,7 @@ public final class SimulationLoop implements SimClock {
 
 						// Check detonation request from controller
 						if (torp.detonateRequested()) {
-							handleDetonation(torp, entities, config, false);
+							handleDetonation(torp, entities, torpedoes, config, false, 1.0);
 							continue;
 						}
 
@@ -558,14 +588,14 @@ public final class SimulationLoop implements SimClock {
 					try {
 						// Proximity fuse check against sub ellipsoid (only after arming delay)
 						for (var torp : torpedoes) {
-							checkProximityFuse(torp, entities, config, tick);
+							checkProximityFuse(torp, entities, torpedoes, config, tick);
 						}
 
 						// Handle detonations that weren't from proximity fuse
-						// (terrain impact, manual detonation, stall)
+						// (terrain impact, manual detonation, sympathetic cook-off impact)
 						for (var t : torpedoes) {
 							if (t.detonated() && !t.explosionProcessed()) {
-								handleDetonation(t, entities, config, false);
+								handleDetonation(t, entities, torpedoes, config, false, t.detonationYield());
 							}
 						}
 
@@ -610,17 +640,26 @@ public final class SimulationLoop implements SimClock {
 					torpedoes.removeIf(t -> {
 						if (t.alive())
 							return false;
-						String fate = t.detonated() ? "DETONATED" : "LOST";
-						if (!t.detonated()) {
-							if (t.speed() < TorpedoEntity.minimumSpeed())
-								fate = "STALLED (sank)";
-							else if (t.fuelRemaining() <= 0 && t.speed() < 1)
-								fate = "FUEL DEPLETED (sank)";
-							else
-								fate = "TERRAIN/BOUNDARY";
+						String fate;
+						if (t.detonated()) {
+							fate = t.sympatheticDetonation()
+									? String.format("SYMPATHETIC DETONATED (%.0f%% yield)", t.detonationYield() * 100.0)
+									: "DETONATED";
+						} else if (t.shatteredUnarmed()) {
+							fate = "BLAST SHATTERED (unarmed)";
+						} else if (t.disabled()) {
+							fate = "BLAST DISABLED (sank)";
+						} else if (t.speed() < TorpedoEntity.minimumSpeed()) {
+							fate = "STALLED (sank)";
+						} else if (t.fuelRemaining() <= 0 && t.speed() < 1) {
+							fate = "FUEL DEPLETED (sank)";
+						} else {
+							fate = "TERRAIN/BOUNDARY";
 						}
-						System.out.printf("[Torpedo %d] %s at tick %d  pos=(%.0f,%.0f,%.0f) speed=%.1f fuel=%.1f%n",
-								t.id(), fate, logTick, t.x(), t.y(), t.z(), t.speed(), t.fuelRemaining());
+						System.out.printf(
+								"[Torpedo %d] %s at tick %d  pos=(%.0f,%.0f,%.0f) speed=%.1f fuel=%.1f hp=%d/%d%n",
+								t.id(), fate, logTick, t.x(), t.y(), t.z(), t.speed(), t.fuelRemaining(), t.hp(),
+								t.maxHp());
 						return true;
 					});
 
@@ -796,7 +835,7 @@ public final class SimulationLoop implements SimClock {
 		if (remaining > 1)
 			return false;
 		for (var t : torpedoes) {
-			if (t.alive())
+			if (t.alive() && (!t.disabled() || t.isCookingOff()))
 				return false;
 		}
 		return true;
@@ -882,10 +921,24 @@ public final class SimulationLoop implements SimClock {
 
 	private static final int EXPLOSION_BASE_DAMAGE = 1200; // instant kill at point blank, heavy damage at close range
 	private static final double EXPLOSION_IMPULSE = 15.0; // m/s velocity change at zero range (before mass division)
+	// Sympathetic PBX warhead initiation requires being enveloped inside the primary flash (~13.9 m -> >= 625 raw damage).
+	static final int SYMPATHETIC_IGNITION_DAMAGE = 625;
+	static final double SYMPATHETIC_MIN_YIELD = 0.35;
+	static final double SYMPATHETIC_MAX_YIELD = 0.85;
+	private static final double TORPEDO_BLAST_IMPULSE_NS = 9600.0; // N*s peak hydrodynamic shock + bubble impulse (~16 m/s broadside at zero range)
+	private static final double TORPEDO_BLAST_PULSE_SEC = 0.04; // ~2 ticks effective shock + initial cavity expansion pulse
+	private static final double TORPEDO_BLAST_FIN_EFF_AREA = 0.075; // m^2 effective cruciform tail fin + shroud area
+	private static final double TORPEDO_BLAST_TUMBLE_WINDOW_SEC = 2.5; // duration of elevated broadside tumble damping
+	private static final double[] TORPEDO_HULL_STATIONS = {-2.0, -1.0, 0.0, 1.0, 2.0};
 
 	/** Armed warheads respond to physical hulls, including wrecks with no remaining HP. */
 	static void checkProximityFuse(TorpedoEntity torp, List<SubmarineEntity> subs, MatchConfig config, long tick) {
-		if (!torp.alive() || torp.inTube())
+		checkProximityFuse(torp, subs, List.of(), config, tick);
+	}
+
+	static void checkProximityFuse(
+		TorpedoEntity torp, List<SubmarineEntity> subs, List<TorpedoEntity> torpedoes, MatchConfig config, long tick) {
+		if (!torp.alive() || torp.inTube() || torp.disabled() || torp.isCookingOff())
 			return;
 		torp.decrementArmingDelay();
 		if (!torp.fuseArmed())
@@ -901,7 +954,7 @@ public final class SimulationLoop implements SimClock {
 			if (hullDist < torp.fuseRadius()) {
 				System.out.printf("[Torpedo %d] PROXIMITY FUSE at tick %d, hull dist=%.1fm to sub %d (%s)%n", torp.id(),
 						tick, hullDist, sub.id(), sub.displayName());
-				handleDetonation(torp, subs, config, true);
+				handleDetonation(torp, subs, torpedoes, config, true, 1.0);
 				break;
 			}
 		}
@@ -909,9 +962,20 @@ public final class SimulationLoop implements SimClock {
 
 	static void handleDetonation(
 		TorpedoEntity torp, List<SubmarineEntity> subs, MatchConfig config, boolean submarineHit) {
+		handleDetonation(torp, subs, List.of(), config, submarineHit, torp.detonationYield());
+	}
+
+	public static void handleDetonation(
+		TorpedoEntity torp, List<SubmarineEntity> subs, List<TorpedoEntity> torpedoes, MatchConfig config,
+		boolean submarineHit, double yield) {
+		double clampedYield = Math.clamp(yield, 0.05, 1.0);
+		torp.setDetonationYield(clampedYield);
 		torp.detonate();
 		torp.setExplosionProcessed();
-		double blastRadius = config.blastRadius();
+		// Hopkinson-Cranz cube-root scaling for blast radius; peak damage scales linearly with yield
+		double blastRadius = config.blastRadius() * Math.cbrt(clampedYield);
+		double baseDamage = EXPLOSION_BASE_DAMAGE * clampedYield;
+		double baseImpulse = EXPLOSION_IMPULSE * Math.pow(clampedYield, 2.0 / 3.0);
 
 		// Blast center is at the torpedo's bow (warhead in the nose)
 		double cosP = Math.cos(torp.pitch()), sinP = Math.sin(torp.pitch());
@@ -951,14 +1015,14 @@ public final class SimulationLoop implements SimClock {
 				falloff *= falloff;
 
 				// Damage
-				int damage = Math.max(1, (int) (EXPLOSION_BASE_DAMAGE * falloff));
+				int damage = Math.max(1, (int) (baseDamage * falloff));
 				sub.setHp(Math.max(0, sub.hp() - damage));
 
 				// Impulse: push sub away from blast. Divide by mass so
 				// heavier subs resist more. A submarine is thousands of tons,
 				// so the velocity change is modest (shove, not launch).
 				if (centerDist > 0.1) {
-					double force = EXPLOSION_IMPULSE * falloff;
+					double force = baseImpulse * falloff;
 					double mass = sub.vehicleConfig().massSurge();
 					double dv = force / (mass * 0.001); // scale: mass is in kg, want moderate push
 					double nx = dx / centerDist, ny = dy / centerDist, nz = dz / centerDist;
@@ -979,6 +1043,194 @@ public final class SimulationLoop implements SimClock {
 				}
 			}
 		}
+
+		// Apply blast shockwave, fin crippling, knockout, or sympathetic warhead ignition to nearby torpedoes
+		for (var other : torpedoes) {
+			if (other == torp || !other.alive() || other.detonated() || other.inTube())
+				continue;
+			double torpDist = HullGeometry.distanceToTorpedo(blastX, blastY, blastZ, other);
+			if (torpDist >= blastRadius)
+				continue;
+
+			double falloff = 1.0 - torpDist / blastRadius;
+			falloff *= falloff;
+			int damage = Math.max(1, (int) (baseDamage * falloff));
+
+			double dx = other.x() - blastX;
+			double dy = other.y() - blastY;
+			double dz = other.z() - blastZ;
+			double centerDist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+
+			double sinH = Math.sin(other.heading()), cosH = Math.cos(other.heading());
+			double sinOP = Math.sin(other.pitch()), cosOP = Math.cos(other.pitch());
+			double fwdX = sinH * cosOP, fwdY = cosH * cosOP, fwdZ = sinOP;
+			double rightX = cosH, rightY = -sinH;
+			double upX = -sinH * sinOP, upY = -cosH * sinOP, upZ = cosOP;
+
+			double nx, ny, nz;
+			if (centerDist > 1e-4) {
+				nx = dx / centerDist;
+				ny = dy / centerDist;
+				nz = dz / centerDist;
+			} else {
+				nx = -fwdX;
+				ny = -fwdY;
+				nz = -fwdZ;
+			}
+
+			// Symmetry-breaking turbulent eddy offset only when flying nearly dead-collinear (< ~10 deg) into a blast cavity
+			double alongC = nx * fwdX + ny * fwdY + nz * fwdZ;
+			double perpC = Math.hypot(nx * rightX + ny * rightY, nx * upX + ny * upY + nz * upZ);
+			double effBlastX = blastX;
+			double effBlastY = blastY;
+			double effBlastZ = blastZ;
+			if (alongC < -0.5 && perpC < 0.18) {
+				double asymFrac = (1.0 - perpC / 0.18) * ((-alongC - 0.5) / 0.5);
+				double eddyRadius = 0.22 * Math.max(3.0, centerDist) * asymFrac;
+				double wakePhase = 2.39996323 * (torp.id() * 17 + other.id());
+				double c = Math.cos(wakePhase), s = Math.sin(wakePhase);
+				effBlastX -= eddyRadius * (c * rightX + s * upX);
+				effBlastY -= eddyRadius * (c * rightY + s * upY);
+				effBlastZ -= eddyRadius * (s * upZ);
+			}
+
+			// 5-station 3D vector shock integration along the 5m hull: yields outward linear impulse J
+			// plus differential pressure-gradient torque across forebody vs afterbody.
+			var oCfg = other.vehicleConfig();
+			double stationScale = oCfg.hullHalfLength() / 2.5;
+			double hullRadius = oCfg.hullHalfBeam();
+			double yieldImpulseScale = Math.pow(clampedYield, 2.0 / 3.0);
+			double weight = 1.0 / TORPEDO_HULL_STATIONS.length;
+
+			double jx = 0, jy = 0, jz = 0;
+			double mYawGrad = 0, mPitchGrad = 0;
+			for (double baseU : TORPEDO_HULL_STATIONS) {
+				double u = baseU * stationScale;
+				double sx = other.x() + fwdX * u - effBlastX;
+				double sy = other.y() + fwdY * u - effBlastY;
+				double sz = other.z() + fwdZ * u - effBlastZ;
+				double r = Math.sqrt(sx * sx + sy * sy + sz * sz);
+				double surfDist = Math.max(0.0, r - hullRadius);
+				if (surfDist >= blastRadius)
+					continue;
+				double snx = r > 1e-4 ? sx / r : -fwdX;
+				double sny = r > 1e-4 ? sy / r : -fwdY;
+				double snz = r > 1e-4 ? sz / r : -fwdZ;
+
+				double lin = 1.0 - surfDist / blastRadius;
+				double jMag = weight * TORPEDO_BLAST_IMPULSE_NS * Math.pow(lin, 1.25) * yieldImpulseScale;
+				jx += jMag * snx;
+				jy += jMag * sny;
+				jz += jMag * snz;
+
+				double pGradMag = weight * TORPEDO_BLAST_IMPULSE_NS * 1.45 * Math.pow(lin, 1.85) * yieldImpulseScale;
+				double stationSide = pGradMag * (snx * rightX + sny * rightY);
+				double stationUp = pGradMag * (snx * upX + sny * upY + snz * upZ);
+				mYawGrad += u * stationSide;
+				mPitchGrad += u * stationUp;
+			}
+
+			// Anisotropic added-mass linear velocity impulse: v_new = v_0 + dv
+			double jParallel = jx * fwdX + jy * fwdY + jz * fwdZ;
+			double jSide = jx * rightX + jy * rightY;
+			double jUp = jx * upX + jy * upY + jz * upZ;
+			double dvParallel = jParallel / oCfg.massSurge();
+			double dvSide = jSide / oCfg.massSway();
+			double dvUp = jUp / oCfg.massHeave();
+
+			double dvx = dvParallel * fwdX + dvSide * rightX + dvUp * upX;
+			double dvy = dvParallel * fwdY + dvSide * rightY + dvUp * upY;
+			double dvz = dvParallel * fwdZ + dvUp * upZ;
+
+			double prevSpeed = other.speed();
+			double prevHeading = other.heading();
+			double prevPitch = other.pitch();
+			double vkNewX = prevSpeed * fwdX + other.driftVx() + dvx;
+			double vkNewY = prevSpeed * fwdY + other.driftVy() + dvy;
+			double vkNewZ = prevSpeed * fwdZ + other.driftVz() + dvz;
+
+			// Angular impulse: hull pressure gradient + impulsive crossflow lift on tail fins during shock passage
+			double avgFlowSpeed = Math.max(4.0, 0.5 * (prevSpeed + Math.max(0.0, prevSpeed + dvParallel)));
+			double finImpulseFactor = 0.5 * 1025.0 * avgFlowSpeed * TORPEDO_BLAST_FIN_EFF_AREA * (2.0 * Math.PI)
+					* oCfg.rudderArm() * TORPEDO_BLAST_PULSE_SEC;
+			double dBodyYawRate = (mYawGrad + finImpulseFactor * dvSide) / oCfg.collisionYawInertia();
+			double dPitchRate = (mPitchGrad + finImpulseFactor * dvUp) / oCfg.collisionPitchInertia();
+			double dYawRate = dBodyYawRate / Math.max(0.5, Math.cos(prevPitch));
+
+			double newYawRate = other.yawRate() + dYawRate;
+			double newPitchRate = other.pitchRate() + dPitchRate;
+			double dHeading = dYawRate * TORPEDO_BLAST_PULSE_SEC;
+			double dPitch = dPitchRate * TORPEDO_BLAST_PULSE_SEC;
+			double newHeading = wrapHeading(prevHeading + dHeading);
+			double newPitch = Math.clamp(prevPitch + dPitch, -Math.PI / 3, Math.PI / 3);
+
+			// Exact 3D velocity decomposition onto updated pose: newSpeed * nFwd + newDrift == vkNew
+			double nSinH = Math.sin(newHeading), nCosH = Math.cos(newHeading);
+			double nSinP = Math.sin(newPitch), nCosP = Math.cos(newPitch);
+			double nFwdX = nSinH * nCosP, nFwdY = nCosH * nCosP, nFwdZ = nSinP;
+			double newSpeed = Math.max(0.0, vkNewX * nFwdX + vkNewY * nFwdY + vkNewZ * nFwdZ);
+			double newDriftVx = vkNewX - newSpeed * nFwdX;
+			double newDriftVy = vkNewY - newSpeed * nFwdY;
+			double newDriftVz = vkNewZ - newSpeed * nFwdZ;
+
+			other.setHeading(newHeading);
+			other.setPitch(newPitch);
+			other.setYawRate(newYawRate);
+			other.setPitchRate(newPitchRate);
+			other.setSpeed(newSpeed);
+			other.setDriftVelocity(newDriftVx, newDriftVy, newDriftVz);
+			other.setBlastShockSeconds(Math.max(other.blastShockSeconds(), TORPEDO_BLAST_TUMBLE_WINDOW_SEC));
+
+			if (damage >= SYMPATHETIC_IGNITION_DAMAGE) {
+				if (other.fuseArmed()) {
+					double overdrive = Math.clamp((damage - SYMPATHETIC_IGNITION_DAMAGE)
+							/ (double) (EXPLOSION_BASE_DAMAGE - SYMPATHETIC_IGNITION_DAMAGE), 0.0, 1.0);
+					double sympYield = SYMPATHETIC_MIN_YIELD
+							+ (SYMPATHETIC_MAX_YIELD - SYMPATHETIC_MIN_YIELD) * overdrive;
+					int cookTicks = 2 + (int) Math.round(4.0 * (1.0 - overdrive));
+					other.triggerSympatheticCookOff(cookTicks, sympYield);
+					System.out.printf(
+							"[Torpedo %d] BLAST OVERWHELMED by torpedo %d at %.1fm: -%d hp -> SYMPATHETIC IGNITION in %d ticks (yield=%.0f%%)%n",
+							other.id(), torp.id(), torpDist, damage, other.cookOffTicks(),
+							other.pendingSympatheticYield() * 100.0);
+				} else {
+					other.shatterUnarmed();
+					System.out.printf("[Torpedo %d] BLAST SHATTERED (unarmed) by torpedo %d at %.1fm (-%d hp)%n",
+							other.id(), torp.id(), torpDist, damage);
+				}
+			} else {
+				double normSide = Math.clamp(dvSide / 4.0, -1.0, 1.0);
+				double normUp = Math.clamp(dvUp / 4.0, -1.0, 1.0);
+				double bendR = Math.abs(normSide) > 0.04 ? Math.copySign(0.75 + 0.25 * Math.abs(normSide), normSide)
+						: (((torp.id() + other.id()) & 1) == 0 ? 0.8 : -0.8);
+				double bendP = Math.abs(normUp) > 0.04 ? Math.copySign(0.65 + 0.35 * Math.abs(normUp), normUp) : -0.35;
+				other.applyBlastDamage(damage, bendR, bendP);
+				double dYawDegS = Math.toDegrees(dYawRate);
+				double dPitchDegS = Math.toDegrees(dPitchRate);
+				double dSpd = newSpeed - prevSpeed;
+				double slip = Math.sqrt(newDriftVx * newDriftVx + newDriftVy * newDriftVy + newDriftVz * newDriftVz);
+				if (other.disabled()) {
+					System.out.printf(
+							"[Torpedo %d] BLAST KNOCKED OUT by torpedo %d at %.1fm: -%d hp -> 0/%d (disabled, sinking, dSpd=%+.1f m/s, slip=%.1f m/s, dOmega=(%+.0f,%+.0f)°/s)%n",
+							other.id(), torp.id(), torpDist, damage, other.maxHp(), dSpd, slip, dYawDegS, dPitchDegS);
+				} else if (other.controlAuthority() < 1.0) {
+					System.out.printf(
+							"[Torpedo %d] BLAST DAMAGED FINS from torpedo %d at %.1fm: -%d hp -> %d/%d (authority=%.0f%%, dSpd=%+.1f m/s, slip=%.1f m/s, dOmega=(%+.0f,%+.0f)°/s)%n",
+							other.id(), torp.id(), torpDist, damage, other.hp(), other.maxHp(),
+							other.controlAuthority() * 100.0, dSpd, slip, dYawDegS, dPitchDegS);
+				} else {
+					System.out.printf(
+							"[Torpedo %d] BLAST DEFLECTED by torpedo %d at %.1fm: -%d hp -> %d/%d (dSpd=%+.1f m/s, slip=%.1f m/s, dOmega=(%+.0f,%+.0f)°/s)%n",
+							other.id(), torp.id(), torpDist, damage, other.hp(), other.maxHp(), dSpd, slip, dYawDegS,
+							dPitchDegS);
+				}
+			}
+		}
+	}
+
+	private static double wrapHeading(double h) {
+		h = h % (2 * Math.PI);
+		return h < 0 ? h + 2 * Math.PI : h;
 	}
 
 	// ── Sub-to-sub collision ───────────────────────────────────────

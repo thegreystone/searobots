@@ -43,6 +43,9 @@ import java.awt.*;
  */
 public final class TorpedoEntity {
 
+	public static final int DEFAULT_MAX_HP = TorpedoSnapshot.DEFAULT_MAX_HP;
+	public static final int CONTROL_DAMAGE_THRESHOLD_HP = DEFAULT_MAX_HP / 2;
+
 	private static final double DEFAULT_FUEL_SECONDS = 240.0; // 4 minutes of powered run
 	private static final double MINIMUM_SPEED = 3.0; // below this, torpedo sinks
 	private static final double SINK_ACCELERATION = 2.0; // m/s^2 downward when stalled
@@ -62,6 +65,10 @@ public final class TorpedoEntity {
 	private double pitch;
 	private double speed;
 	private double verticalSpeed;
+	private double driftVx;
+	private double driftVy;
+	private double driftVz;
+	private double blastShockSeconds;
 	private double yawRate;
 	private double pitchRate;
 
@@ -78,11 +85,21 @@ public final class TorpedoEntity {
 	private boolean pingRequested;
 	private int activeSonarCooldown;
 
-	// Lifecycle
+	// Lifecycle & blast damage state
 	private boolean alive = true;
 	private boolean detonated;
 	private boolean detonateRequested;
 	private boolean explosionProcessed; // true after handleDetonation applies damage
+	private int hp = DEFAULT_MAX_HP;
+	private double controlAuthority = 1.0;
+	private double rudderBias;
+	private double sternPlanesBias;
+	private boolean disabled;
+	private boolean shatteredUnarmed;
+	private int cookOffTicks = -1;
+	private double pendingSympatheticYield;
+	private double detonationYield = 1.0;
+	private boolean sympatheticDetonation;
 
 	// Published target (for viewer visualization)
 	private double pubTargetX = Double.NaN, pubTargetY = Double.NaN, pubTargetZ = Double.NaN;
@@ -168,6 +185,22 @@ public final class TorpedoEntity {
 		return verticalSpeed;
 	}
 
+	public double driftVx() {
+		return driftVx;
+	}
+
+	public double driftVy() {
+		return driftVy;
+	}
+
+	public double driftVz() {
+		return driftVz;
+	}
+
+	public double blastShockSeconds() {
+		return blastShockSeconds;
+	}
+
 	public double yawRate() {
 		return yawRate;
 	}
@@ -201,7 +234,59 @@ public final class TorpedoEntity {
 	}
 
 	public boolean detonateRequested() {
-		return detonateRequested;
+		return detonateRequested && !disabled;
+	}
+
+	public int hp() {
+		return hp;
+	}
+
+	public int maxHp() {
+		return DEFAULT_MAX_HP;
+	}
+
+	public double controlAuthority() {
+		return controlAuthority;
+	}
+
+	public double rudderBias() {
+		return rudderBias;
+	}
+
+	public double sternPlanesBias() {
+		return sternPlanesBias;
+	}
+
+	public boolean disabled() {
+		return disabled;
+	}
+
+	public boolean shatteredUnarmed() {
+		return shatteredUnarmed;
+	}
+
+	public boolean isCookingOff() {
+		return cookOffTicks >= 0 && alive && !detonated;
+	}
+
+	public int cookOffTicks() {
+		return cookOffTicks;
+	}
+
+	public double pendingSympatheticYield() {
+		return pendingSympatheticYield;
+	}
+
+	public double detonationYield() {
+		return detonationYield;
+	}
+
+	public void setDetonationYield(double yield) {
+		this.detonationYield = Math.clamp(yield, 0.05, 1.0);
+	}
+
+	public boolean sympatheticDetonation() {
+		return sympatheticDetonation;
 	}
 
 	// ── Mutators (called by physics/engine) ────────────────────────
@@ -232,6 +317,16 @@ public final class TorpedoEntity {
 
 	public void setVerticalSpeed(double v) {
 		this.verticalSpeed = v;
+	}
+
+	public void setDriftVelocity(double vx, double vy, double vz) {
+		this.driftVx = vx;
+		this.driftVy = vy;
+		this.driftVz = vz;
+	}
+
+	public void setBlastShockSeconds(double seconds) {
+		this.blastShockSeconds = Math.max(0.0, seconds);
 	}
 
 	public void setYawRate(double r) {
@@ -281,6 +376,86 @@ public final class TorpedoEntity {
 	public void detonate() {
 		detonated = true;
 		alive = false;
+	}
+
+	/**
+	 * Applies blast damage from a nearby explosion. Below {@link #CONTROL_DAMAGE_THRESHOLD_HP},
+	 * control surfaces lose authority and pick up permanent bent-fin trim bias. At {@code 0 HP},
+	 * propulsion, guidance, and the fuze fail, leaving the weapon to coast and sink as an inert
+	 * dud.
+	 */
+	public void applyBlastDamage(int damage, double finBendRudder, double finBendPlanes) {
+		if (!alive || detonated || inTube() || damage <= 0)
+			return;
+		this.hp = Math.max(0, this.hp - damage);
+		if (this.hp == 0) {
+			this.rudderBias = Math.clamp(this.rudderBias + finBendRudder * 0.35, -0.55, 0.55);
+			this.sternPlanesBias = Math.clamp(this.sternPlanesBias + finBendPlanes * 0.35, -0.55, 0.55);
+			disableByBlast();
+		} else if (this.hp < CONTROL_DAMAGE_THRESHOLD_HP) {
+			double healthFrac = this.hp / (double) CONTROL_DAMAGE_THRESHOLD_HP;
+			this.controlAuthority = 0.15 + 0.70 * healthFrac;
+			double bendScale = 0.75 * (1.0 - healthFrac);
+			this.rudderBias = Math.clamp(this.rudderBias + finBendRudder * bendScale, -0.70, 0.70);
+			this.sternPlanesBias = Math.clamp(this.sternPlanesBias + finBendPlanes * bendScale, -0.70, 0.70);
+		}
+	}
+
+	/** Disables propulsion, guidance, and fuze so the torpedo coasts down and sinks inertly. */
+	public void disableByBlast() {
+		this.hp = 0;
+		this.disabled = true;
+		this.controlAuthority = 0.0;
+		this.cmdThrottle = 0.0;
+		this.actualThrottle = 0.0;
+		this.pingRequested = false;
+		this.detonateRequested = false;
+	}
+
+	/**
+	 * Shatters an unarmed warhead inside an overwhelming primary blast without initiating its
+	 * charge.
+	 */
+	public void shatterUnarmed() {
+		disableByBlast();
+		this.shatteredUnarmed = true;
+		kill();
+	}
+
+	/**
+	 * Schedules a delayed low-order sympathetic warhead detonation after {@code delayTicks} at
+	 * fractional explosive {@code yield}.
+	 */
+	public void triggerSympatheticCookOff(int delayTicks, double yield) {
+		disableByBlast();
+		double clampedYield = Math.clamp(yield, 0.10, 1.0);
+		int ticks = Math.max(1, delayTicks);
+		if (this.cookOffTicks < 0) {
+			this.cookOffTicks = ticks;
+			this.pendingSympatheticYield = clampedYield;
+		} else {
+			this.cookOffTicks = Math.min(this.cookOffTicks, ticks);
+			this.pendingSympatheticYield = Math.max(this.pendingSympatheticYield, clampedYield);
+		}
+		this.detonationYield = this.pendingSympatheticYield;
+	}
+
+	/** Advances the sympathetic ignition timer by one tick; returns true when ready to detonate. */
+	public boolean advanceCookOff() {
+		if (cookOffTicks < 0)
+			return false;
+		cookOffTicks--;
+		return cookOffTicks <= 0;
+	}
+
+	/** Completes a sympathetic secondary warhead ignition at the pending partial yield. */
+	public void detonateSympathetically() {
+		this.sympatheticDetonation = true;
+		if (this.pendingSympatheticYield > 0) {
+			this.detonationYield = this.pendingSympatheticYield;
+		}
+		this.cookOffTicks = -1;
+		detonate();
 	}
 
 	public boolean explosionProcessed() {
@@ -398,6 +573,10 @@ public final class TorpedoEntity {
 		pitch = o.pitch();
 		speed = Math.max(o.speed(), 0) + slide;
 		verticalSpeed = 0;
+		driftVx = 0;
+		driftVy = 0;
+		driftVz = 0;
+		blastShockSeconds = 0;
 		yawRate = 0;
 		pitchRate = 0;
 	}
@@ -531,7 +710,7 @@ public final class TorpedoEntity {
 	}
 
 	public double cmdThrottle() {
-		return fuelRemaining > 0 ? cmdThrottle : 0;
+		return (!disabled && fuelRemaining > 0) ? cmdThrottle : 0;
 	}
 
 	public void clearPingRequested() {
@@ -549,9 +728,9 @@ public final class TorpedoEntity {
 	}
 
 	public Velocity velocity() {
-		double vx = speed * Math.sin(heading) * Math.cos(pitch);
-		double vy = speed * Math.cos(heading) * Math.cos(pitch);
-		double vz = speed * Math.sin(pitch) + verticalSpeed;
+		double vx = speed * Math.sin(heading) * Math.cos(pitch) + driftVx;
+		double vy = speed * Math.cos(heading) * Math.cos(pitch) + driftVy;
+		double vz = speed * Math.sin(pitch) + verticalSpeed + driftVz;
 		if (z >= 0 && vz > 0) {
 			vz = 0;
 		}
@@ -561,7 +740,8 @@ public final class TorpedoEntity {
 	public TorpedoSnapshot snapshot() {
 		return new TorpedoSnapshot(id, ownerId, pose(), velocity(), speed, color, fuelRemaining, detonated, alive,
 				sourceLevelDb, pingRequested, pubTargetX, pubTargetY, pubTargetZ, diagEstX, diagEstY, diagEstZ,
-				diagEstHeading, diagEstSpeed, diagIntX, diagIntY, diagIntZ, diagPhase);
+				diagEstHeading, diagEstSpeed, diagIntX, diagIntY, diagIntZ, diagPhase, hp, controlAuthority,
+				detonationYield);
 	}
 
 	// ── Constants ──────────────────────────────────────────────────

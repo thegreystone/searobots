@@ -289,5 +289,19 @@ class ExplosionEffectsTest {
 		effects.clear();
 		assertEquals(0, root.getChildren().size(), "clear() should detach all blast spatials from root");
 		assertEquals(0, root.getLocalLightList().size(), "clear() should remove all blast point lights from root");
+
+		// Verify low-order partial sympathetic detonation scales visual blast size via Hopkinson-Cranz cube-root law
+		effects.reseed(42L);
+		effects.spawn(new Vector3f(0f, -65f, 0f), new Vector3f(0f, 0f, -1f), ColorRGBA.Orange, false, 1.0f);
+		effects.update(0.04f, false);
+		float fullScale = root.getChild("blastGas").getLocalScale().x;
+		effects.clear();
+
+		effects.reseed(42L);
+		effects.spawn(new Vector3f(0f, -65f, 0f), new Vector3f(0f, 0f, -1f), ColorRGBA.Orange, false, 0.35f);
+		effects.update(0.04f, false);
+		float partialScale = root.getChild("blastGas").getLocalScale().x;
+		assertEquals(Math.cbrt(0.35), partialScale / fullScale, 1e-4,
+				"Partial-yield sympathetic detonation should scale blast radius by cbrt(yield)");
 	}
 }

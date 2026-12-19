@@ -519,7 +519,7 @@ final class CinematicDirector {
 		for (var s : subs)
 			idleEntityIds.add(s.id());
 		for (var t : torps) {
-			if (t.alive())
+			if (t.alive() && t.hp() > 0)
 				idleEntityIds.add(t.id());
 		}
 		// Keep the index valid if entities disappeared
@@ -589,7 +589,7 @@ final class CinematicDirector {
 					.allMatch(s -> ts.pose().position().distanceTo(s.pose().position()) > 700)) {
 				seenTerminal.remove(ts.id());
 			}
-			if (ts.alive() && !seenTerminal.contains(ts.id())) {
+			if (ts.alive() && ts.hp() > 0 && !seenTerminal.contains(ts.id())) {
 				// Check distance to nearest enemy vessel (not the torpedo's intercept estimate)
 				var torpPos = ts.pose().position();
 				SubmarineSnapshot closestTarget = null;
@@ -615,7 +615,7 @@ final class CinematicDirector {
 		}
 
 		// HP changes, active sonar pings ("One ping only"), and firing-solution target locks
-		boolean anyWeaponInWater = torps.stream().anyMatch(TorpedoSnapshot::alive);
+		boolean anyWeaponInWater = torps.stream().anyMatch(t -> t.alive() && t.hp() > 0);
 		boolean openingActActive = firstUnderwaterDivePending
 				|| (currentShot != null && currentShot.type == ShotType.OPENING_FLYAROUND);
 		for (var s : subs) {
@@ -672,7 +672,7 @@ final class CinematicDirector {
 	private void prunePendingShots(List<SubmarineSnapshot> subs, List<TorpedoSnapshot> torps) {
 		Set<Integer> aliveWeapons = new HashSet<>();
 		for (var t : torps) {
-			if (t.alive())
+			if (t.alive() && t.hp() > 0)
 				aliveWeapons.add(t.id());
 		}
 		pendingShots.removeIf(s -> directorTime - pendingSince.getOrDefault(s, directorTime) > switch (s.type) {
@@ -732,7 +732,8 @@ final class CinematicDirector {
 		if (currentShot != null && currentShot.type == ShotType.TORPEDO_TERMINAL && !expired) {
 			var torps = torpedoSnapshotsSupplier.get();
 			var subs = snapshotsSupplier.get();
-			boolean torpGone = torps.stream().noneMatch(t -> t.id() == currentShot.subjectId && t.alive());
+			boolean torpGone = torps.stream()
+					.noneMatch(t -> t.id() == currentShot.subjectId && t.alive() && t.hp() > 0);
 			boolean targetGone = subs.stream().noneMatch(s -> s.id() == currentShot.secondaryId && s.hp() > 0);
 
 			if (torpGone || targetGone) {

@@ -31,6 +31,7 @@ package se.hirt.searobots.viewer;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -67,11 +68,17 @@ import com.jme3.scene.VertexBuffer;
 import com.jme3.system.AppSettings;
 import com.jme3.system.JmeContext;
 
+import se.hirt.searobots.api.MatchConfig;
 import se.hirt.searobots.api.Pose;
 import se.hirt.searobots.api.TerrainMap;
 import se.hirt.searobots.api.Vec3;
+import se.hirt.searobots.api.VehicleConfig;
 import se.hirt.searobots.api.Velocity;
+import se.hirt.searobots.engine.SimulationLoop;
 import se.hirt.searobots.engine.SubmarineSnapshot;
+import se.hirt.searobots.engine.TorpedoEntity;
+import se.hirt.searobots.engine.TorpedoPhysics;
+import se.hirt.searobots.engine.ships.SimpleTorpedoController;
 import se.hirt.searobots.viewer.shoreline.CoastalSky;
 import se.hirt.searobots.viewer.showreel.FrameRecorder;
 
@@ -88,15 +95,42 @@ public final class ExplosionScene extends SimpleApplication {
 
 	private record Stage(String id, String label, float subDepth, float subYaw, Vector3f hitOffset, Vector3f torpDir,
 			float startDist, float endDist, float startElevDeg, float endElevDeg, float startAzDeg,
-			float orbitDegPerSec, Vector3f lookBias, boolean aboveWater, boolean salvo) {
+			float orbitDegPerSec, Vector3f lookBias, boolean aboveWater, boolean salvo, int physicsScenario) {
 	}
 
 	private record CaptureTarget(int stageIndex, String suffix, float targetAge) {
 	}
 
+	private static final class LabSimTorpedo {
+		final TorpedoEntity entity;
+		final ColorRGBA teamColor;
+		final java.awt.Color ringColor;
+		final Node node;
+		final Spatial prop;
+		final Spatial propAft;
+		final ParticleEmitter wake;
+		boolean leadDonor;
+
+		LabSimTorpedo(TorpedoEntity entity, ColorRGBA teamColor, java.awt.Color ringColor, Node node, Spatial prop,
+				Spatial propAft, ParticleEmitter wake, boolean leadDonor) {
+			this.entity = entity;
+			this.teamColor = teamColor;
+			this.ringColor = ringColor;
+			this.node = node;
+			this.prop = prop;
+			this.propAft = propAft;
+			this.wake = wake;
+			this.leadDonor = leadDonor;
+		}
+	}
+
+	private static final MatchConfig LAB_MATCH_CONFIG = MatchConfig.withDefaults(0x5EA_F1AE5L);
+	private static final float PHYSICS_TICK_DT = 0.02f;
+	private static final float PHYSICS_LEAD_TIME = 0.42f;
 	private static final Vector3f SUN_DIR = new Vector3f(-0.46f, -0.78f, 0.42f).normalizeLocal();
 	private static final ColorRGBA SUN_COLOR = new ColorRGBA(1.24f, 1.18f, 1.06f, 1f);
 	private static final ColorRGBA ATTACKER_COLOR = new ColorRGBA(0.95f, 0.32f, 0.18f, 1f);
+	private static final ColorRGBA WINGMAN_COLOR = new ColorRGBA(0.18f, 0.86f, 0.96f, 1f);
 	private static final float TORPEDO_LEAD_TIME = 0.34f;
 	private static final float TORPEDO_SPEED = 52f;
 	private static final float[] SPEED_PRESETS = {0.10f, 0.20f, 0.35f, 0.50f, 0.75f, 1.00f, 1.50f};
@@ -104,22 +138,31 @@ public final class ExplosionScene extends SimpleApplication {
 	private static final Stage[] STAGES = {
 			new Stage("deep-hero", "1 Deep Broadside Hero (-75m)", 75f, 0.32f, new Vector3f(2.6f, 0.5f, -11f),
 					new Vector3f(-0.82f, 0.04f, 0.57f).normalizeLocal(), 66f, 96f, 10f, 17f, 64f, 14f,
-					new Vector3f(0f, 0.5f, -3.5f), false, false),
+					new Vector3f(0f, 0.5f, -3.5f), false, false, 0),
 			new Stage("close-macro", "2 Close Breach Macro (-72m)", 72f, 0.22f, new Vector3f(2.8f, 0.8f, -9f),
 					new Vector3f(-0.75f, 0.06f, 0.66f).normalizeLocal(), 46f, 64f, 6f, 11f, 72f, 10f,
-					new Vector3f(0.8f, 0.6f, -5.5f), false, false),
+					new Vector3f(0.8f, 0.6f, -5.5f), false, false, 0),
 			new Stage("sunlit-keel", "3 Sunlit Under-Keel (-28m)", 28f, 0.40f, new Vector3f(2.4f, -0.8f, -8f),
 					new Vector3f(-0.86f, 0.12f, 0.50f).normalizeLocal(), 58f, 82f, -16f, -9f, 58f, 12f,
-					new Vector3f(0f, 4.5f, -3f), false, false),
+					new Vector3f(0f, 4.5f, -3f), false, false, 0),
 			new Stage("surface-breach", "4 Shallow Surface Breach (-16m)", 16f, 0.30f, new Vector3f(0f, 1.2f, -6f),
 					new Vector3f(-0.80f, 0.05f, 0.60f).normalizeLocal(), 134f, 168f, 11f, 14f, 32f, 9f,
-					new Vector3f(0f, 10f, -4f), true, false),
+					new Vector3f(0f, 10f, -4f), true, false, 0),
 			new Stage("abyssal", "5 Abyssal Canyon (-210m)", 210f, 0.28f, new Vector3f(2.6f, 0.4f, -10f),
 					new Vector3f(-0.78f, 0.05f, 0.62f).normalizeLocal(), 62f, 88f, 7f, 13f, 66f, 12f,
-					new Vector3f(0f, 0.5f, -4f), false, false),
+					new Vector3f(0f, 0.5f, -4f), false, false, 0),
 			new Stage("salvo-barrage", "6 Salvo Ripple Barrage (-68m)", 68f, 0.18f, new Vector3f(2.8f, 0.6f, -18f),
 					new Vector3f(-0.84f, 0.04f, 0.54f).normalizeLocal(), 76f, 108f, 11f, 18f, 76f, 13f,
-					new Vector3f(0f, 0.5f, 0f), false, true)};
+					new Vector3f(0f, 0.5f, 0f), false, true, 0),
+			new Stage("torp-deflect", "7 Torpedo Vector Deflection (-44m)", 44f, 1.48f, new Vector3f(2.8f, 1.0f, -4f),
+					new Vector3f(0f, 0f, -1f), 54f, 66f, 3f, 8f, 20f, 5f, new Vector3f(2.5f, -7.8f, 12.5f), false,
+					false, 1),
+			new Stage("torp-knockout", "8 Torpedo Blast Knockout & Sink (-48m)", 48f, 1.48f,
+					new Vector3f(2.8f, 1.0f, -4f), new Vector3f(0f, 0f, -1f), 36f, 46f, 3f, 10f, 24f, 5f,
+					new Vector3f(3.2f, -4.8f, 8.5f), false, false, 2),
+			new Stage("torp-sympathetic", "9 Sympathetic Chain Detonation (-46m)", 46f, 1.48f,
+					new Vector3f(2.8f, 1.0f, -4f), new Vector3f(0f, 0f, -1f), 54f, 68f, 5f, 11f, 24f, 6f,
+					new Vector3f(5.0f, -6.5f, 10.5f), false, false, 3)};
 
 	private static final CaptureTarget[] CAPTURE_MATRIX = {new CaptureTarget(0, "01-flash-003", 0.03f),
 			new CaptureTarget(0, "02-roll-sub1-009", 0.09f), new CaptureTarget(0, "03-roll-015", 0.15f),
@@ -131,13 +174,19 @@ public final class ExplosionScene extends SimpleApplication {
 			new CaptureTarget(2, "14-sunlit-012", 0.12f), new CaptureTarget(2, "15-sunlit-032", 0.32f),
 			new CaptureTarget(3, "16-surface-boil-006", 0.06f), new CaptureTarget(3, "17-surface-dome-024", 0.24f),
 			new CaptureTarget(3, "18-surface-column-058", 0.58f), new CaptureTarget(3, "19-surface-plume-105", 1.05f),
-			new CaptureTarget(4, "20-abyssal-016", 0.16f)};
+			new CaptureTarget(4, "20-abyssal-016", 0.16f), new CaptureTarget(6, "21-deflect-impact-004", 0.04f),
+			new CaptureTarget(6, "22-deflect-shove-024", 0.24f), new CaptureTarget(6, "23-deflect-tangent-055", 0.55f),
+			new CaptureTarget(6, "24-deflect-veer-095", 0.95f), new CaptureTarget(7, "25-knockout-shock-010", 0.10f),
+			new CaptureTarget(7, "26-knockout-coast-050", 0.50f), new CaptureTarget(7, "27-knockout-sink-125", 1.25f),
+			new CaptureTarget(8, "28-symp-enveloped-004", 0.04f), new CaptureTarget(8, "29-symp-secondary-014", 0.14f),
+			new CaptureTarget(8, "30-symp-cascade-045", 0.45f)};
 
 	private final Path captureDir;
 	private final Path videoOut; // the video, or without ffmpeg the directory for its frames
 	private final String ffmpegPath; // null: no ffmpeg, write PNG frames
 	private final long baseSeed;
 	private final int initialStage;
+	private final boolean filterStage;
 
 	private DirectionalLight sun;
 	private AmbientLight ambient;
@@ -154,6 +203,9 @@ public final class ExplosionScene extends SimpleApplication {
 	private Spatial torpedoPropAft;
 	private ParticleEmitter torpedoWake;
 	private Material wakeMaterial;
+	private final TorpedoPhysics labTorpedoPhysics = new TorpedoPhysics();
+	private final List<LabSimTorpedo> simTorpedoes = new ArrayList<>();
+	private float cookOffTickAccum;
 	private BitmapText hudText;
 	private ScreenshotAppState screenshots;
 	private FrameRecorder recorder;
@@ -188,12 +240,14 @@ public final class ExplosionScene extends SimpleApplication {
 	private static final int VIDEO_CRF = 18;
 	private static final int VIDEO_FRAMES_PER_STAGE = 210; // 3.5 s at 60 fps per stage
 
-	private ExplosionScene(Path captureDir, Path videoOut, String ffmpegPath, long baseSeed, int initialStage) {
+	private ExplosionScene(Path captureDir, Path videoOut, String ffmpegPath, long baseSeed, int initialStage,
+			boolean filterStage) {
 		this.captureDir = captureDir;
 		this.videoOut = videoOut;
 		this.ffmpegPath = ffmpegPath;
 		this.baseSeed = baseSeed;
 		this.initialStage = Math.clamp(initialStage, 0, STAGES.length - 1);
+		this.filterStage = filterStage;
 	}
 
 	public static void main(String[] args) throws Exception {
@@ -203,6 +257,7 @@ public final class ExplosionScene extends SimpleApplication {
 		String ffmpeg = null;
 		long seed = 0x5EA_F1AE5L;
 		int stage = 0;
+		boolean stageSpecified = false;
 		int width = 1920;
 		int height = 960;
 
@@ -212,7 +267,10 @@ public final class ExplosionScene extends SimpleApplication {
 			case "--video" -> video = Path.of(args[++i]).toAbsolutePath();
 			case "--ffmpeg" -> ffmpeg = args[++i];
 			case "--seed" -> seed = Long.parseUnsignedLong(args[++i], 16);
-			case "--stage" -> stage = Integer.parseInt(args[++i]) - 1;
+			case "--stage" -> {
+				stage = Integer.parseInt(args[++i]) - 1;
+				stageSpecified = true;
+			}
 			case "--size" -> {
 				String[] wh = args[++i].toLowerCase(Locale.ROOT).split("x");
 				width = Integer.parseInt(wh[0]);
@@ -247,7 +305,7 @@ public final class ExplosionScene extends SimpleApplication {
 			}
 		}
 
-		var app = new ExplosionScene(capture, video, ffmpeg, seed, stage);
+		var app = new ExplosionScene(capture, video, ffmpeg, seed, stage, stageSpecified);
 		var settings = new AppSettings(true);
 		settings.setTitle("SeaRobots · Hollywood Explosion Lab");
 		settings.setWidth(width);
@@ -275,10 +333,10 @@ public final class ExplosionScene extends SimpleApplication {
 		System.out.println("""
 				Usage: ExplosionScene [options]
 				  (no options)          Open interactive 60fps Hollywood Explosion Lab window
-				  --stage 1..6          Initial stage preset (default 1)
+				  --stage 1..9          Initial stage preset (or single stage filter with --capture / --video)
 				  --seed HEX            Deterministic RNG seed (default 5eaf1ae5)
 				  --size WxH            Resolution (default 1920x960)
-				  --capture DIR         Render deterministic 20-frame multi-stage PNG matrix and exit
+				  --capture DIR         Render deterministic multi-stage PNG matrix (or filtered --stage) and exit
 				  --video FILE.mp4      Render 60fps multi-stage showcase MP4 and exit
 				  --ffmpeg PATH         Path to ffmpeg executable for --video (else FFMPEG, else the PATH);
 				                        without ffmpeg, --video writes PNG frames to FILE-frames instead
@@ -504,6 +562,7 @@ public final class ExplosionScene extends SimpleApplication {
 			case "exp_salvo" -> triggerSalvoBurst();
 			case "exp_clear" -> {
 				explosions.clear();
+				clearSimTorpedoes();
 				primaryBlast = null;
 				leadTimer = 0f;
 				torpedoNode.setCullHint(Spatial.CullHint.Always);
@@ -548,7 +607,7 @@ public final class ExplosionScene extends SimpleApplication {
 		inputManager.addListener(listener, "exp_fire", "exp_fresh", "exp_salvo", "exp_clear", "exp_auto", "exp_cycle",
 				"exp_pause", "exp_step_small", "exp_step_big", "exp_slower", "exp_faster", "exp_ramp", "exp_orbit",
 				"exp_target", "exp_shot", "exp_hud", "exp_stage_0", "exp_stage_1", "exp_stage_2", "exp_stage_3",
-				"exp_stage_4", "exp_stage_5");
+				"exp_stage_4", "exp_stage_5", "exp_stage_6", "exp_stage_7", "exp_stage_8");
 	}
 
 	private void registerKey(String mapping, int key) {
@@ -571,13 +630,36 @@ public final class ExplosionScene extends SimpleApplication {
 
 	private void startStrikeCycle(boolean withLeadIn) {
 		explosions.clear();
+		clearSimTorpedoes();
 		torpedoWake.killAllParticles();
 		primaryBlast = null;
 		cycleElapsed = 0f;
 		blastSimAge = 0f;
 		salvoFired = 0;
+		cookOffTickAccum = 0f;
 		strikeCounter++;
-		if (withLeadIn && submarineHit) {
+		Stage st = STAGES[stageIndex];
+		if (st.physicsScenario() > 0) {
+			setupPhysicsScenario(st);
+			torpedoNode.setCullHint(Spatial.CullHint.Always);
+			torpedoWake.setParticlesPerSec(0f);
+			if (withLeadIn) {
+				leadTimer = PHYSICS_LEAD_TIME;
+			} else {
+				leadTimer = 0f;
+				// Advance pre-impact flight so bubble wakes are already streaming at detonation t = 0
+				float dt = 1f / 120f;
+				float rem = PHYSICS_LEAD_TIME;
+				while (rem > 1e-5f) {
+					float step = Math.min(dt, rem);
+					stepSimTorpedoes(step, false);
+					rootNode.updateLogicalState(step);
+					rootNode.updateGeometricState();
+					rem -= step;
+				}
+				triggerDetonationNow();
+			}
+		} else if (withLeadIn && submarineHit) {
 			leadTimer = TORPEDO_LEAD_TIME;
 			torpedoNode.setCullHint(Spatial.CullHint.Inherit);
 			updateTorpedoApproach(0f);
@@ -595,11 +677,212 @@ public final class ExplosionScene extends SimpleApplication {
 		leadTimer = 0f;
 		torpedoNode.setCullHint(Spatial.CullHint.Always);
 		torpedoWake.setParticlesPerSec(0f);
-		Vector3f hit = impactPosition(st);
-		primaryBlast = explosions.spawn(hit, st.torpDir(), ATTACKER_COLOR, submarineHit);
+		if (st.physicsScenario() > 0 && !simTorpedoes.isEmpty()) {
+			LabSimTorpedo donor = simTorpedoes.getFirst();
+			if (!donor.entity.detonated()) {
+				List<TorpedoEntity> all = simTorpedoes.stream().map(t -> t.entity).toList();
+				SimulationLoop.handleDetonation(donor.entity, List.of(), all, LAB_MATCH_CONFIG, submarineHit, 1.0);
+				primaryBlast = explosions.spawn(bowPosJme(donor.entity), forwardJme(donor.entity), donor.teamColor,
+						submarineHit, 1f);
+				syncSimTorpedoVisuals(0f);
+			}
+		} else {
+			Vector3f hit = impactPosition(st);
+			primaryBlast = explosions.spawn(hit, st.torpDir(), ATTACKER_COLOR, submarineHit);
+		}
 		cycleElapsed = 0f;
 		blastSimAge = 0f;
 		salvoFired = 1;
+	}
+
+	private void clearSimTorpedoes() {
+		for (var t : simTorpedoes) {
+			t.node.removeFromParent();
+			t.wake.killAllParticles();
+			t.wake.removeFromParent();
+		}
+		simTorpedoes.clear();
+	}
+
+	private void setupPhysicsScenario(Stage st) {
+		Vector3f hitJme = impactPosition(st);
+		// Convert jME (X, Y, Z) -> Sim (X = jmeX, Y = -jmeZ, Z = jmeY)
+		double bx = hitJme.x;
+		double by = -hitJme.z;
+		double bz = hitJme.y;
+		double leadDist = 23.0 * PHYSICS_LEAD_TIME;
+
+		// Lead donor torpedo (#1000): warhead bow (+2.5m North of center) arrives at (bx, by, bz) after PHYSICS_LEAD_TIME
+		spawnSimTorpedo(1000, new Vec3(bx, by - 2.5 - leadDist, bz), 0.0, 0.0, 23.0, ATTACKER_COLOR,
+				new java.awt.Color(242, 82, 46), true);
+
+		switch (st.physicsScenario()) {
+		case 1 -> {
+			// Stage 7: Vector Deflection
+			// Wingman A (#1001, foreground): blast is ahead (+26.5m), to the left (-12.0m), and above (+9.5m) ->
+			// shoved outward right & down, pose pitches downward and yaws right with crippled/bent fins!
+			spawnSimTorpedo(1001, new Vec3(bx + 12.0, by - 26.5 - leadDist, bz - 9.5), 0.0, 0.0, 23.0, WINGMAN_COLOR,
+					new java.awt.Color(46, 220, 245), false);
+			// Wingman B (#1002, upper-left outer shock zone): blast is ahead, right, and below -> diverges up & left!
+			spawnSimTorpedo(1002, new Vec3(bx - 15.0, by - 32.0 - leadDist, bz + 4.5), 0.0, 0.0, 23.0, WINGMAN_COLOR,
+					new java.awt.Color(46, 220, 245), false);
+		}
+		case 2 -> {
+			// Stage 8: Heavy Blast Knockout & Sink
+			// Close wingman (#1001) at ~15.8m from primary bow (~555 dmg -> 0/250 HP, outside 13.9m flash core):
+			// braked below 3 m/s, wake cuts off, nose droops -20 deg, and sinks silently past the dark soot cloud.
+			double koSpeed = 16.5;
+			double koLead = koSpeed * PHYSICS_LEAD_TIME;
+			spawnSimTorpedo(1001, new Vec3(bx + 6.5, by - 16.8 - koLead, bz - 3.5), 0.0, 0.0, koSpeed, WINGMAN_COLOR,
+					new java.awt.Color(46, 220, 245), false);
+		}
+		case 3 -> {
+			// Stage 9: Sympathetic Secondary Chain Detonation
+			// Close tailgater (#1001) at ~10.1m behind-right-below primary bow (enveloped in flash -> ~48% yield cook-off in ~0.10s)
+			spawnSimTorpedo(1001, new Vec3(bx + 5.8, by - 9.8 - leadDist, bz - 4.5), 0.0, 0.0, 23.0, WINGMAN_COLOR,
+					new java.awt.Color(255, 190, 50), false);
+			// Trailing wingman (#1002) at ~27.5m from primary: survives primary with damaged fins (~45 HP),
+			// then gets knocked out to 0 HP (~16m from #1001) when #1001 sympathetically detonates!
+			spawnSimTorpedo(1002, new Vec3(bx + 12.5, by - 24.5 - leadDist, bz - 9.5), 0.0, 0.0, 23.0, WINGMAN_COLOR,
+					new java.awt.Color(46, 220, 245), false);
+		}
+		default -> {
+		}
+		}
+		syncSimTorpedoVisuals(0f);
+	}
+
+	private void spawnSimTorpedo(
+		int id, Vec3 startPos, double heading, double pitch, double speedMs, ColorRGBA jmeColor,
+		java.awt.Color ringColor, boolean leadDonor) {
+		var torp = new TorpedoEntity(id, 0, VehicleConfig.torpedo(), new SimpleTorpedoController(), startPos, heading,
+				pitch, 15.0, ringColor);
+		torp.setSpeed(speedMs);
+		torp.setActualThrottle(1.0);
+		for (int i = 0; i < 120; i++) {
+			torp.decrementArmingDelay();
+		}
+
+		Node node = new Node("labSimTorpedo-" + id);
+		Node pivot = new Node("labSimTorpedoPivot-" + id);
+		Spatial mesh = assetManager.loadModel("models/torpedo.obj");
+		mesh.setLocalScale(0.19f);
+		mesh.setLocalTranslation(0f, -1.57f * 0.19f, 0f);
+		mesh.depthFirstTraversal(s -> {
+			if (s instanceof Geometry g && g.getMaterial() != null)
+				g.getMaterial().getAdditionalRenderState().setFaceCullMode(RenderState.FaceCullMode.Off);
+		});
+		Spatial prop = null;
+		Spatial propAft = null;
+		if (mesh instanceof Node hull) {
+			TorpedoRing.attach(assetManager, hull, ringColor, -3.6f, -2.4f, 0.85f, 2.2f);
+			prop = hull.getChild("Propeller");
+			propAft = hull.getChild("PropellerAft");
+		}
+		pivot.attachChild(mesh);
+		pivot.setLocalRotation(new Quaternion().fromAngles(-FastMath.HALF_PI, 0f, 0f));
+		node.attachChild(pivot);
+		SelectiveBloomFilter.markOccluder(node);
+
+		ParticleEmitter wake = new ParticleEmitter("labSimWake-" + id, ParticleMesh.Type.Triangle, 200);
+		wake.setMaterial(wakeMaterial);
+		wake.setQueueBucket(RenderQueue.Bucket.Translucent);
+		wake.setImagesX(1);
+		wake.setImagesY(3);
+		wake.setStartColor(new ColorRGBA(0.95f, 0.99f, 1f, 0.82f));
+		wake.setEndColor(new ColorRGBA(0.80f, 0.93f, 1f, 0f));
+		wake.setStartSize(0.26f);
+		wake.setEndSize(1.25f);
+		wake.setGravity(0f, -0.55f, 0f);
+		wake.setLowLife(0.55f);
+		wake.setHighLife(1.45f);
+		wake.setParticlesPerSec(0f);
+
+		rootNode.attachChild(node);
+		rootNode.attachChild(wake);
+		simTorpedoes.add(new LabSimTorpedo(torp, jmeColor, ringColor, node, prop, propAft, wake, leadDonor));
+	}
+
+	private void stepSimTorpedoes(float dt, boolean postPrimary) {
+		if (simTorpedoes.isEmpty() || dt <= 0f)
+			return;
+		float rem = dt;
+		while (rem > 1e-6f) {
+			float sub = Math.min(PHYSICS_TICK_DT, rem);
+			if (postPrimary) {
+				cookOffTickAccum += sub;
+				while (cookOffTickAccum + 1e-6f >= PHYSICS_TICK_DT) {
+					cookOffTickAccum -= PHYSICS_TICK_DT;
+					List<TorpedoEntity> all = simTorpedoes.stream().map(t -> t.entity).toList();
+					for (var lt : simTorpedoes) {
+						var e = lt.entity;
+						if (e.alive() && !e.detonated() && e.isCookingOff() && e.advanceCookOff()) {
+							e.detonateSympathetically();
+							SimulationLoop.handleDetonation(e, List.of(), all, LAB_MATCH_CONFIG, false,
+									e.detonationYield());
+							explosions.spawn(bowPosJme(e), forwardJme(e), lt.teamColor, false,
+									(float) e.detonationYield());
+						}
+					}
+				}
+			}
+			for (var lt : simTorpedoes) {
+				var e = lt.entity;
+				if (e.alive() && !e.detonated()) {
+					labTorpedoPhysics.step(e, sub, terrain, null, null);
+				}
+			}
+			rem -= sub;
+		}
+		syncSimTorpedoVisuals(dt);
+	}
+
+	private void syncSimTorpedoVisuals(float dt) {
+		for (var lt : simTorpedoes) {
+			var e = lt.entity;
+			if (!e.alive() || e.detonated()) {
+				lt.node.setCullHint(Spatial.CullHint.Always);
+				lt.wake.setParticlesPerSec(0f);
+				continue;
+			}
+			lt.node.setCullHint(Spatial.CullHint.Inherit);
+			TorpedoRing.setPowered(lt.node, lt.ringColor, e.hp() > 0, 0.85f, 2.2f);
+			Vector3f pos = new Vector3f((float) e.x(), (float) e.z(), (float) -e.y());
+			Vector3f fwd = forwardJme(e);
+			Quaternion look = new Quaternion();
+			look.lookAt(fwd, Vector3f.UNIT_Y);
+			lt.node.setLocalTranslation(pos);
+			lt.node.setLocalRotation(look);
+			if (dt > 0f && e.speed() > 0.2) {
+				float spinRate = e.hp() > 0 ? 0.4f : 0.07f;
+				float spin = dt * (float) e.speed() * spinRate;
+				if (lt.prop != null)
+					lt.prop.rotate(0f, spin, 0f);
+				if (lt.propAft != null)
+					lt.propAft.rotate(0f, -spin, 0f);
+			}
+			lt.wake.setLocalTranslation(pos.subtract(fwd.mult(2.5f)));
+			if (e.hp() > 0 && e.speed() > 1.0) {
+				lt.wake.getParticleInfluencer().setInitialVelocity(fwd.negate().mult(3.5f));
+				lt.wake.getParticleInfluencer().setVelocityVariation(0.24f);
+				lt.wake.setParticlesPerSec((float) Math.min(130.0, e.speed() * 5.2));
+			} else {
+				lt.wake.setParticlesPerSec(0f);
+			}
+		}
+	}
+
+	private static Vector3f forwardJme(TorpedoEntity e) {
+		float cosP = (float) Math.cos(e.pitch());
+		float sinP = (float) Math.sin(e.pitch());
+		float fx = (float) Math.sin(e.heading()) * cosP;
+		float fy = (float) Math.cos(e.heading()) * cosP;
+		return new Vector3f(fx, sinP, -fy).normalizeLocal();
+	}
+
+	private static Vector3f bowPosJme(TorpedoEntity e) {
+		Vector3f center = new Vector3f((float) e.x(), (float) e.z(), (float) -e.y());
+		return center.addLocal(forwardJme(e).mult((float) e.vehicleConfig().hullHalfLength()));
 	}
 
 	private void triggerSalvoBurst() {
@@ -673,13 +956,19 @@ public final class ExplosionScene extends SimpleApplication {
 	}
 
 	private void stepExplosionSim(float simDt) {
+		Stage st = STAGES[stageIndex];
 		if (leadTimer > 0f) {
 			leadTimer -= simDt;
-			if (leadTimer <= 0f) {
-				triggerDetonationNow();
-			} else {
+			if (st.physicsScenario() > 0) {
+				stepSimTorpedoes(simDt, false);
+			} else if (leadTimer > 0f) {
 				updateTorpedoApproach(simDt);
 			}
+			if (leadTimer <= 0f) {
+				triggerDetonationNow();
+			}
+		} else if (st.physicsScenario() > 0) {
+			stepSimTorpedoes(simDt, true);
 		}
 		explosions.update(simDt, false);
 		blastSimAge = primaryBlast != null ? primaryBlast.age() : blastSimAge + simDt;
@@ -708,18 +997,26 @@ public final class ExplosionScene extends SimpleApplication {
 			explosions.update(0f, true);
 		} else {
 			if (leadTimer > 0f) {
+				Stage st = STAGES[stageIndex];
+				float stepLead = Math.min(realDt, leadTimer);
 				leadTimer -= realDt;
+				if (st.physicsScenario() > 0) {
+					stepSimTorpedoes(stepLead, false);
+				} else if (leadTimer > 0f) {
+					updateTorpedoApproach(realDt);
+				}
 				if (leadTimer <= 0f) {
 					triggerDetonationNow();
 					explosions.update(0.004f, false);
 				} else {
-					updateTorpedoApproach(realDt);
 					explosions.update(simDt, false);
 				}
 			} else {
 				cycleElapsed += realDt;
 				Stage st = STAGES[stageIndex];
-				if (st.salvo() && salvoFired < 3 && cycleElapsed >= salvoFired * 0.55f) {
+				if (st.physicsScenario() > 0) {
+					stepSimTorpedoes(simDt, true);
+				} else if (st.salvo() && salvoFired < 3 && cycleElapsed >= salvoFired * 0.55f) {
 					Quaternion yawRot = new Quaternion().fromAngleAxis(st.subYaw(), Vector3f.UNIT_Y);
 					float zOff = salvoFired == 1 ? -1f : 16f;
 					Vector3f hit = yawRot.mult(new Vector3f(2.6f, 0.5f, zOff)).addLocal(0f, -st.subDepth(), 0f);
@@ -729,7 +1026,7 @@ public final class ExplosionScene extends SimpleApplication {
 				explosions.update(simDt, false);
 				blastSimAge = primaryBlast != null ? primaryBlast.age() : blastSimAge + simDt;
 
-				float repeatAfter = st.aboveWater() ? 4.4f : (st.salvo() ? 4.6f : 3.7f);
+				float repeatAfter = st.aboveWater() ? 4.4f : (st.salvo() || st.physicsScenario() > 0 ? 4.6f : 3.7f);
 				if (autoFire && cycleElapsed >= repeatAfter) {
 					if (autoCycleStages) {
 						selectStage((stageIndex + 1) % STAGES.length, true);
@@ -746,6 +1043,10 @@ public final class ExplosionScene extends SimpleApplication {
 	}
 
 	private void runBatchCaptureStep() {
+		while (captureCursor < CAPTURE_MATRIX.length && filterStage
+				&& CAPTURE_MATRIX[captureCursor].stageIndex() != initialStage) {
+			captureCursor++;
+		}
 		if (captureCursor >= CAPTURE_MATRIX.length) {
 			stop();
 			return;
@@ -756,13 +1057,18 @@ public final class ExplosionScene extends SimpleApplication {
 			captureSettleFrames = 0;
 			reseed(baseSeed + target.stageIndex() * 131L);
 			selectStage(target.stageIndex(), false);
-			// Step deterministically in fixed 1/60s increments from age 0 to targetAge
+			Stage st = STAGES[target.stageIndex()];
+			// Step deterministically in fixed 1/120s increments from age 0 to targetAge
 			explosions.update(0f, false);
 			float dt = 1f / 120f;
 			while (primaryBlast.age() + 1e-4f < target.targetAge()) {
 				float step = Math.min(dt, target.targetAge() - primaryBlast.age());
+				if (st.physicsScenario() > 0) {
+					stepSimTorpedoes(step, true);
+				}
 				explosions.update(step, false);
 				rootNode.updateLogicalState(step);
+				rootNode.updateGeometricState();
 			}
 			blastSimAge = primaryBlast.age();
 			cycleElapsed = blastSimAge * 1.4f;
@@ -782,6 +1088,9 @@ public final class ExplosionScene extends SimpleApplication {
 	}
 
 	private void runBatchVideoStep() {
+		while (videoStageCursor < STAGES.length && filterStage && videoStageCursor != initialStage) {
+			videoStageCursor++;
+		}
 		if (videoStageCursor >= STAGES.length) {
 			try {
 				if (recorder != null)
@@ -800,19 +1109,26 @@ public final class ExplosionScene extends SimpleApplication {
 		float realDt = timer.getTimePerFrame(); // one frame of film: see the fixed timer
 		float simDt = realDt * speed; // what the scene graph is stepped by this frame: see paceNextFrame
 		waveTime += realDt;
+		Stage st = STAGES[stageIndex];
 		if (leadTimer > 0f) {
+			float stepLead = Math.min(realDt, leadTimer);
 			leadTimer -= realDt;
+			if (st.physicsScenario() > 0) {
+				stepSimTorpedoes(stepLead, false);
+			} else if (leadTimer > 0f) {
+				updateTorpedoApproach(realDt);
+			}
 			if (leadTimer <= 0f) {
 				triggerDetonationNow();
 				explosions.update(0.004f, false);
 			} else {
-				updateTorpedoApproach(realDt);
 				explosions.update(simDt, false);
 			}
 		} else {
 			cycleElapsed += realDt;
-			Stage st = STAGES[stageIndex];
-			if (st.salvo() && salvoFired < 3 && cycleElapsed >= salvoFired * 0.50f) {
+			if (st.physicsScenario() > 0) {
+				stepSimTorpedoes(simDt, true);
+			} else if (st.salvo() && salvoFired < 3 && cycleElapsed >= salvoFired * 0.50f) {
 				Quaternion yawRot = new Quaternion().fromAngleAxis(st.subYaw(), Vector3f.UNIT_Y);
 				float zOff = salvoFired == 1 ? -1f : 16f;
 				Vector3f hit = yawRot.mult(new Vector3f(2.6f, 0.5f, zOff)).addLocal(0f, -st.subDepth(), 0f);
@@ -911,15 +1227,38 @@ public final class ExplosionScene extends SimpleApplication {
 				: phaseLabel(blastSimAge);
 		String speedLabel = bulletTimeRamp ? String.format(Locale.ROOT, "Bullet-Time %.2fx (R)", currentSimSpeed())
 				: String.format(Locale.ROOT, "Fixed %.2fx ([ / ])", SPEED_PRESETS[speedIndex]);
+		String torpTelemetry = formatSimTorpedoTelemetry();
 		hudText.setText(String.format(Locale.ROOT, "HOLLYWOOD EXPLOSION LAB  ·  %s  ·  Strike #%d%n"
-				+ "Phase: %-28s  Age: %5.2fs  ·  Speed: %s  ·  %s%n"
-				+ "[SPACE] Detonate  [N] Incoming Strike  [B] Salvo  [1-6] Stage  [A] Auto:%s  [M] Cycle:%s  [T] Target:%s%n"
+				+ "Phase: %-28s  Age: %5.2fs  ·  Speed: %s  ·  %s%n" + "%s"
+				+ "[SPACE] Detonate  [N] Incoming Strike  [B] Salvo  [1-9] Stage  [A] Auto:%s  [M] Cycle:%s  [T] Target:%s%n"
 				+ "[P] %s  [,/.] Step  [O] Cam:%s (WASD+Drag)  [C] Clear  [F1] Screenshot  [H] Hide HUD",
 				STAGES[stageIndex].label(), strikeCounter, phase, blastSimAge, speedLabel,
-				explosions.activeBlastCount() + " active", autoFire ? "ON" : "OFF", autoCycleStages ? "ALL" : "HOLD",
-				submarineHit ? "SUB HULL" : "OPEN WATER", paused ? "RESUME" : "PAUSE",
+				explosions.activeBlastCount() + " active", torpTelemetry, autoFire ? "ON" : "OFF",
+				autoCycleStages ? "ALL" : "HOLD", submarineHit ? "SUB HULL" : "OPEN WATER", paused ? "RESUME" : "PAUSE",
 				orbitCamera ? "ORBIT" : "FREE-FLY"));
 		hudText.setLocalTranslation(22f, settings.getHeight() - 18f, 0f);
+	}
+
+	private String formatSimTorpedoTelemetry() {
+		if (simTorpedoes.size() <= 1)
+			return "";
+		var sb = new StringBuilder();
+		for (int i = 1; i < simTorpedoes.size(); i++) {
+			var e = simTorpedoes.get(i).entity;
+			double hdgDeg = (Math.toDegrees(e.heading()) + 360.0) % 360.0;
+			double pitchDeg = Math.toDegrees(e.pitch());
+			double slip = Math.sqrt(e.driftVx() * e.driftVx() + e.driftVy() * e.driftVy() + e.driftVz() * e.driftVz());
+			String state = e.detonated() ? String.format(Locale.ROOT, "SYMPATHETIC %.0f%%", e.detonationYield() * 100.0)
+					: e.isCookingOff() ? "COOKING OFF"
+							: e.disabled() ? "DISABLED / SINKING"
+									: e.controlAuthority() < 1.0
+											? String.format(Locale.ROOT, "FINS %.0f%%", e.controlAuthority() * 100.0)
+											: "INTACT";
+			sb.append(String.format(Locale.ROOT,
+					"Torp #%d: HP %3d/%d [%-18s]  spd=%4.1f m/s  slip=%3.1f m/s  hdg=%05.1f°  pitch=%+5.1f°%n", e.id(),
+					e.hp(), e.maxHp(), state, e.speed(), slip, hdgDeg, pitchDeg));
+		}
+		return sb.toString();
 	}
 
 	private static String phaseLabel(float age) {

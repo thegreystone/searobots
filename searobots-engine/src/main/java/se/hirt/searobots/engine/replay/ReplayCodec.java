@@ -108,8 +108,8 @@ public final class ReplayCodec {
 			c("speed", "m/s"), c("fuelRemaining", "s"), c("detonated", "bool"), c("alive", "bool"),
 			c("sourceLevel", "dB"), c("pingRequested", "bool"), c("targetX", "m"), c("targetY", "m"), c("targetZ", "m"),
 			c("diagEstX", "m"), c("diagEstY", "m"), c("diagEstZ", "m"), c("diagEstHeading", "rad"),
-			c("diagEstSpeed", "m/s"), c("diagIntX", "m"), c("diagIntY", "m"), c("diagIntZ", "m"),
-			c("diagPhase", "text"));
+			c("diagEstSpeed", "m/s"), c("diagIntX", "m"), c("diagIntY", "m"), c("diagIntZ", "m"), c("hp", "hp"),
+			c("controlAuthority", "frac"), c("detonationYield", "frac"), c("diagPhase", "text"));
 
 	/** All data tags that get a {@code COLS} declaration, keyed by record tag. */
 	public static final Map<String, List<Col>> SCHEMAS = Map.of(ReplayFormat.TAG_SUBDEF, SUBDEF_COLS,
@@ -299,6 +299,9 @@ public final class ReplayCodec {
 		f(sb, num(t.diagIntX()));
 		f(sb, num(t.diagIntY()));
 		f(sb, num(t.diagIntZ()));
+		f(sb, Integer.toString(t.hp()));
+		f(sb, num(t.controlAuthority()));
+		f(sb, num(t.detonationYield()));
 		f(sb, sanitize(t.diagPhase()));
 	}
 
@@ -330,7 +333,8 @@ public final class ReplayCodec {
 				s.d(f, "targetX", 0), s.d(f, "targetY", 0), s.d(f, "targetZ", 0), s.d(f, "diagEstX", Double.NaN),
 				s.d(f, "diagEstY", Double.NaN), s.d(f, "diagEstZ", Double.NaN), s.d(f, "diagEstHeading", Double.NaN),
 				s.d(f, "diagEstSpeed", Double.NaN), s.d(f, "diagIntX", Double.NaN), s.d(f, "diagIntY", Double.NaN),
-				s.d(f, "diagIntZ", Double.NaN), s.s(f, "diagPhase"));
+				s.d(f, "diagIntZ", Double.NaN), s.s(f, "diagPhase"), s.i(f, "hp", TorpedoSnapshot.DEFAULT_MAX_HP),
+				s.d(f, "controlAuthority", 1.0), s.d(f, "detonationYield", 1.0));
 	}
 
 	private static void f(StringBuilder sb, String field) {
