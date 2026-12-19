@@ -125,6 +125,8 @@ class ShowreelPlanTest {
 		Beat launch = find(beats, Shot.LAUNCH);
 		assertTrue(launch.fromTick() <= SyntheticMatch.LAUNCH, "The launch shot opens before the launch");
 		assertNotNull(launch.caption());
+		assertFalse(launch.caption().contains("fires a pair"),
+				"Launch caption should not assume a tight pair: " + launch.caption());
 		int launchIdx = beats.indexOf(launch);
 		assertTrue(launchIdx > 0, "Launch is preceded by hunt/suspense beats");
 		Beat preLaunch = beats.get(launchIdx - 1);
@@ -316,6 +318,45 @@ class ShowreelPlanTest {
 		assertEquals(leadBlast, blast.fromTick(), "DETONATION must start on the first salvo warhead hit");
 		assertTrue(blast.toTick(SyntheticMatch.RATE) >= killBlast + Math.round(0.5 * SyntheticMatch.RATE),
 				"DETONATION must hold long enough to capture the follow-up killing blow");
+	}
+
+	@Test
+	void spacedFollowUpLaunchUsesSingleTorpedoOpeningCaption() {
+		var spacedIndex = new MatchIndex(survey, SyntheticMatch.RATE);
+		long secondLaunch = SyntheticMatch.LAUNCH + 8L * SyntheticMatch.RATE; // 8s spacing to avoid blast fratricide
+		for (long tick = 0; tick <= SyntheticMatch.END; tick++) {
+			boolean codexDead = tick >= SyntheticMatch.BLAST;
+			var subs = List.of(
+					new se.hirt.searobots.engine.SubmarineSnapshot(0, "Claude Sub", "Cl",
+							se.hirt.searobots.api.Pose.at(-1500, 0, -140, Math.PI / 2),
+							se.hirt.searobots.api.Velocity.ZERO, 5, java.awt.Color.CYAN, false, 1000, 1, 100, 0.5, 0, 0,
+							"", false, 8, List.of(), List.of(), List.of(), null, false),
+					new se.hirt.searobots.engine.SubmarineSnapshot(1, "Codex Sub", "Co",
+							se.hirt.searobots.api.Pose.at(1500, 0, -140, -Math.PI / 2),
+							se.hirt.searobots.api.Velocity.ZERO, 5, java.awt.Color.ORANGE, false, codexDead ? 0 : 1000,
+							1, 100, 0.5, 0, 0, "", false, 8, List.of(), List.of(), List.of(), null, false));
+			var torps = new java.util.ArrayList<se.hirt.searobots.engine.TorpedoSnapshot>();
+			if (tick >= SyntheticMatch.LAUNCH && tick <= SyntheticMatch.BLAST) {
+				torps.add(new se.hirt.searobots.engine.TorpedoSnapshot(1001, 0,
+						se.hirt.searobots.api.Pose.at(1480, 0, -140, Math.PI / 2), se.hirt.searobots.api.Velocity.ZERO,
+						20, java.awt.Color.CYAN, 100, tick == SyntheticMatch.BLAST, tick < SyntheticMatch.BLAST, 150,
+						false, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN,
+						Double.NaN, Double.NaN, Double.NaN, Double.NaN, ""));
+			}
+			if (tick >= secondLaunch && tick <= SyntheticMatch.END) {
+				torps.add(new se.hirt.searobots.engine.TorpedoSnapshot(1002, 0,
+						se.hirt.searobots.api.Pose.at(1200, 20, -140, Math.PI / 2), se.hirt.searobots.api.Velocity.ZERO,
+						20, java.awt.Color.CYAN, 100, false, true, 150, false, Double.NaN, Double.NaN, Double.NaN,
+						Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN,
+						""));
+			}
+			spacedIndex.onTick(tick, subs, torps);
+		}
+		spacedIndex.onMatchEnd();
+
+		var plan = ShowreelPlan.create(spacedIndex, 42, 85, LocalTime.of(15, 0));
+		Beat launch = find(plan.beats(), Shot.LAUNCH);
+		assertEquals("TORPEDO AWAY|Claude Sub opens fire", launch.caption());
 	}
 
 	private static Beat find(List<Beat> beats, Shot shot) {

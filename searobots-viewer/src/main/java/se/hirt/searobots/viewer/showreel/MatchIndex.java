@@ -162,7 +162,7 @@ public final class MatchIndex implements SimulationListener {
 					best[1] = tick;
 					best[2] = s.id();
 				}
-				if (t.alive() && d < TERMINAL_RANGE && terminal.add(t.id()))
+				if (t.alive() && t.hp() > 0 && d < TERMINAL_RANGE && terminal.add(t.id()))
 					add(tick, Kind.TERMINAL, t.id(), s.id(), p.x(), p.y(), p.z(), d);
 			}
 			if (t.detonated() && torpedoesDone.add(t.id())) {

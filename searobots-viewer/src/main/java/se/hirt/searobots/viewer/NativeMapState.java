@@ -798,7 +798,8 @@ final class NativeMapState extends BaseAppState {
 			var q = new Quaternion();
 			q.fromAngleAxis(-(float) torp.pose().heading(), Vector3f.UNIT_Z);
 			g.setLocalRotation(q);
-			g.getMaterial().setColor("Color", toColor(torp.color(), 0.86f));
+			g.getMaterial().setColor("Color",
+					torp.hp() <= 0 ? new ColorRGBA(0.52f, 0.55f, 0.58f, 0.48f) : toColor(torp.color(), 0.86f));
 			g.setCullHint(Spatial.CullHint.Inherit);
 			idx++;
 		}

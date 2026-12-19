@@ -41,5 +41,17 @@ public record TorpedoSnapshot(int id, int ownerId, Pose pose, Velocity velocity,
 		double targetX, double targetY, double targetZ,
 		// Guidance diagnostics (NaN if not published by controller)
 		double diagEstX, double diagEstY, double diagEstZ, double diagEstHeading, double diagEstSpeed, double diagIntX,
-		double diagIntY, double diagIntZ, String diagPhase) {
+		double diagIntY, double diagIntZ, String diagPhase, int hp, double controlAuthority, double detonationYield) {
+
+	public static final int DEFAULT_MAX_HP = 250;
+
+	public TorpedoSnapshot(int id, int ownerId, Pose pose, Velocity velocity, double speed, Color color,
+			double fuelRemaining, boolean detonated, boolean alive, double sourceLevelDb, boolean pingRequested,
+			double targetX, double targetY, double targetZ, double diagEstX, double diagEstY, double diagEstZ,
+			double diagEstHeading, double diagEstSpeed, double diagIntX, double diagIntY, double diagIntZ,
+			String diagPhase) {
+		this(id, ownerId, pose, velocity, speed, color, fuelRemaining, detonated, alive, sourceLevelDb, pingRequested,
+				targetX, targetY, targetZ, diagEstX, diagEstY, diagEstZ, diagEstHeading, diagEstSpeed, diagIntX,
+				diagIntY, diagIntZ, diagPhase, DEFAULT_MAX_HP, 1.0, 1.0);
+	}
 }

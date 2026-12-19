@@ -176,9 +176,21 @@ public final class ExplosionEffects {
 	 * volumetric fireball rather than spawning detached standalone mini-blasts in open water.
 	 */
 	public Handle spawn(Vector3f position, Vector3f weaponForward, ColorRGBA teamColor, boolean submarineHit) {
+		return spawn(position, weaponForward, teamColor, submarineHit, 1f);
+	}
+
+	/**
+	 * Starts a blast at {@code position} scaled by fractional explosive {@code yieldFraction}
+	 * ({@code 1.0} for full-order warhead detonation, {@code < 1.0} for low-order sympathetic
+	 * detonation using Hopkinson-Cranz cube-root radius scaling).
+	 */
+	public Handle spawn(
+		Vector3f position, Vector3f weaponForward, ColorRGBA teamColor, boolean submarineHit, float yieldFraction) {
 		Vector3f fwd = weaponForward != null && weaponForward.lengthSquared() > 1e-4f ? weaponForward.normalize()
 				: null;
-		var main = new Blast(position.clone(), fwd, teamColor.clone(), submarineHit ? 1.5f : 1f, true, submarineHit);
+		float yieldScale = (float) Math.cbrt(Math.clamp(yieldFraction, 0.05f, 1f));
+		var main = new Blast(position.clone(), fwd, teamColor.clone(), (submarineHit ? 1.5f : 1f) * yieldScale, true,
+				submarineHit);
 		blasts.add(main);
 		return main;
 	}
