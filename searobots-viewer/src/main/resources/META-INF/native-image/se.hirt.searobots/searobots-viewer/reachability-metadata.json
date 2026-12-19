@@ -2525,6 +2525,15 @@
       "glob": "META-INF/services/se.hirt.searobots.api.SubmarineController"
     },
     {
+      "glob": "Shaders/Effects/ExplosionVolume.frag"
+    },
+    {
+      "glob": "Shaders/Effects/ExplosionVolume.j3md"
+    },
+    {
+      "glob": "Shaders/Effects/ExplosionVolume.vert"
+    },
+    {
       "glob": "Shaders/Effects/Wake.frag"
     },
     {

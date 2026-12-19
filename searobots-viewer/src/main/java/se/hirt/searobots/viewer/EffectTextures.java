@@ -29,11 +29,13 @@
 package se.hirt.searobots.viewer;
 
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 
 import com.jme3.math.FastMath;
 import com.jme3.texture.Image;
 import com.jme3.texture.Texture;
 import com.jme3.texture.Texture2D;
+import com.jme3.texture.Texture3D;
 import com.jme3.texture.image.ColorSpace;
 import com.jme3.util.BufferUtils;
 
@@ -43,7 +45,9 @@ import com.jme3.util.BufferUtils;
  * Each is generated once and shared.
  */
 final class EffectTextures {
-	private static Texture2D bigBubbles, bubbleSwarm, smokySkin, puffs, froth, oilSlick, debris, streak;
+	private static Texture2D bigBubbles, bubbleSwarm, smokySkin, puffs, froth, oilSlick, debris, streak, pressureWave,
+			machCrescent, foamRing, softGlare, subsurfaceBoil, spraySpike;
+	private static Texture3D infernoVolume;
 
 	private EffectTextures() {
 	}
@@ -93,34 +97,37 @@ final class EffectTextures {
 	 */
 	static synchronized Texture2D bubbleSwarm() {
 		if (bubbleSwarm == null) {
-			int cells = 4, per = 46;
+			int cells = 4, per = 92;
 			float[][][] swarm = new float[cells][per][];
 			var r = new java.util.Random(0x5EA_B0B);
 			for (int c = 0; c < cells; c++)
 				for (int i = 0; i < per; i++) {
-					// Gaussian spread, so they crowd towards the middle; mostly tiny, a few larger
-					float x = (float) r.nextGaussian() * 0.33f, y = (float) r.nextGaussian() * 0.38f;
-					float size = 0.025f + 0.09f * (float) Math.pow(r.nextFloat(), 3);
-					swarm[c][i] = new float[] {x, y, size, 0.75f + 0.5f * r.nextFloat()};
+					// Dense Gaussian cluster of countless micro-bubbles plus a few glossy spherical caps
+					float x = (float) r.nextGaussian() * 0.34f, y = (float) r.nextGaussian() * 0.38f;
+					float size = 0.013f + 0.070f * (float) Math.pow(r.nextFloat(), 3.2);
+					swarm[c][i] = new float[] {x, y, size, 0.80f + 0.55f * r.nextFloat()};
 				}
-			bubbleSwarm = atlas(128, cells, (cell, dx, dy) -> {
-				float alpha = 0f, grey = 0.7f;
+			bubbleSwarm = atlas(192, cells, (cell, dx, dy) -> {
+				float alpha = 0f, grey = 0.75f;
 				for (float[] b : swarm[cell]) {
 					float bx = dx - b[0], by = dy - b[1];
 					float e = FastMath.sqrt(bx * bx + by * by) / b[2];
 					if (e >= 1f)
 						continue;
-					float top = 0.35f + 0.65f * smooth(0.5f + 0.6f * by / (e * b[2] + 1e-4f));
-					float rim = FastMath.pow(e, 6f) * top * b[3];
-					float a = (0.12f + 0.85f * rim) * smooth((1f - e) / 0.15f);
+					float top = 0.32f + 0.68f * smooth(0.5f + 0.65f * by / (e * b[2] + 1e-4f));
+					float rim = FastMath.pow(e, 6.5f) * top * b[3];
+					float spec = FastMath.exp(-FastMath.sqr((bx + 0.22f * b[2]) / (0.26f * b[2]))
+							- FastMath.sqr((by - 0.46f * b[2]) / (0.20f * b[2])));
+					float a = Math.min(1f, (0.10f + 0.88f * rim + 0.55f * spec) * smooth((1f - e) / 0.16f));
 					if (a > alpha) {
 						alpha = a;
-						grey = 0.6f + 0.4f * Math.min(1f, rim * 1.5f);
+						grey = Math.min(1f, 0.64f + 0.36f * Math.min(1f, rim * 1.6f + spec));
 					}
 				}
 				// Fade out towards the cell's edge, so no swarm shows the square it came in
 				float d = FastMath.sqrt(dx * dx + dy * dy);
-				return new float[] {grey, grey, Math.min(1f, grey * 1.03f), alpha * smooth((1f - d) / 0.25f)};
+				return new float[] {grey * 0.96f, grey * 0.99f, Math.min(1f, grey * 1.04f),
+						alpha * smooth((1f - d) / 0.26f)};
 			});
 		}
 		return bubbleSwarm;
@@ -231,31 +238,332 @@ final class EffectTextures {
 	}
 
 	/**
-	 * Torn hull fragments, two by two: ragged shards of grey metal, lighter at the torn edges.
+	 * Volumetric underwater optical flash glare with cinema anamorphic horizontal streak: tight
+	 * white-gold breach core, steep inverse-power Mie scatter (no flat yellow disc plateau), subtle
+	 * radial Tyndall shafts, and a horizontal anamorphic lens streak.
+	 */
+	static synchronized Texture2D softGlare() {
+		if (softGlare == null)
+			softGlare = disc(256, (dx, dy, d, n) -> {
+				float angle = FastMath.atan2(dy, dx);
+				float u = (angle + FastMath.PI) / FastMath.TWO_PI;
+				float s1 = valueNoise(u * 7f, 1.3f, 7);
+				float s2 = valueNoise(u * 13f + 2.1f, 3.7f, 13);
+				float s3 = valueNoise(u * 23f + 4.4f, 6.2f, 23);
+				float shafts = FastMath.pow(FastMath.clamp(0.45f * s1 + 0.35f * s2 + 0.20f * s3, 0f, 1f), 2.3f);
+
+				float hotCore = FastMath.exp(-d * d * 38f);
+				float innerScatter = 0.34f * FastMath.exp(-d * 5.8f);
+				float scatterRays = 0.36f * shafts * FastMath.exp(-d * 4.2f) * smooth(d / 0.09f);
+				float anamorphic = 0.62f * FastMath.exp(-dy * dy * 460f) * FastMath.exp(-Math.abs(dx) * 2.8f)
+						* smooth((1f - Math.abs(dx)) / 0.20f);
+				float edgeFade = smooth((1f - d) / 0.46f);
+				float radialAlpha = (hotCore + innerScatter + scatterRays) * edgeFade;
+				float alpha = FastMath.clamp(radialAlpha + anamorphic, 0f, 1f);
+
+				float coreWarmth = FastMath.exp(-d * d * 18f);
+				float streakMix = anamorphic / Math.max(1e-4f, alpha);
+				float r = FastMath.interpolateLinear(streakMix * (1f - coreWarmth), 1.0f, 0.78f);
+				float g = FastMath.interpolateLinear(streakMix * (1f - coreWarmth), 0.68f + 0.30f * coreWarmth, 0.90f);
+				float b = FastMath.interpolateLinear(streakMix * (1f - coreWarmth), 0.32f + 0.62f * coreWarmth, 1.0f);
+				return new float[] {r, g, b, alpha};
+			});
+		return softGlare;
+	}
+
+	/**
+	 * Subsurface water-boil glow on the ocean surface right above a shallow detonation:
+	 * incandescent amber firelight in the middle diffusing outward into bright turquoise backlit
+	 * seawater.
+	 */
+	static synchronized Texture2D subsurfaceBoil() {
+		if (subsurfaceBoil == null)
+			subsurfaceBoil = disc(256, (dx, dy, d, n) -> {
+				float detail = fbm((dx + 2.4f) * 6f, (dy + 2.4f) * 6f, 12, 3);
+				float boil = 0.62f + 0.38f * detail;
+				float radial = FastMath.exp(-d * d * 3.4f) * smooth((1f - d) / 0.28f) * boil;
+				float fireCenter = FastMath.exp(-d * d * 10.5f);
+				float r = FastMath.interpolateLinear(fireCenter, 0.18f, 1.0f);
+				float g = FastMath.interpolateLinear(fireCenter, 0.86f, 0.78f);
+				float b = FastMath.interpolateLinear(fireCenter, 0.96f, 0.38f);
+				return new float[] {r, g, b, FastMath.clamp(radial, 0f, 1f)};
+			});
+		return subsurfaceBoil;
+	}
+
+	/**
+	 * Seamless 3D-tileable 64x64x64 RGBA volume packing Nubis-style Perlin-Worley billowing cloud
+	 * density (R), multi-octave inverted 3D Worley cauliflower cells (G), 3D Voronoi F2-F1 fissure
+	 * veins (B), and a 3D periodic domain-warp field (A). Sampled via hardware trilinear filtering.
+	 */
+	static synchronized Texture3D infernoVolume() {
+		if (infernoVolume == null) {
+			int dim = 64;
+			var rng = new java.util.Random(0x5EA_F12EL);
+			float[] pts4 = worleyPoints(4, rng);
+			float[] pts8 = worleyPoints(8, rng);
+			float[] pts16 = worleyPoints(16, rng);
+			ByteBuffer buf = BufferUtils.createByteBuffer(dim * dim * dim * 4);
+			float[] f4 = new float[2], f8 = new float[2], f16 = new float[2];
+			for (int iz = 0; iz < dim; iz++) {
+				float w = (iz + 0.5f) / dim;
+				for (int iy = 0; iy < dim; iy++) {
+					float v = (iy + 0.5f) / dim;
+					for (int ix = 0; ix < dim; ix++) {
+						float u = (ix + 0.5f) / dim;
+						worley3(u, v, w, 4, pts4, f4);
+						worley3(u, v, w, 8, pts8, f8);
+						worley3(u, v, w, 16, pts16, f16);
+
+						float c4 = 1f - FastMath.clamp(f4[0] / 0.86f, 0f, 1f);
+						float c8 = 1f - FastMath.clamp(f8[0] / 0.86f, 0f, 1f);
+						float c16 = 1f - FastMath.clamp(f16[0] / 0.86f, 0f, 1f);
+						float worleyFbm = 0.56f * c4 + 0.30f * c8 + 0.14f * c16;
+
+						float perlin = fbm3Periodic(u * 4f, v * 4f, w * 4f, 4, 3, 17);
+						float erode = (1f - worleyFbm) * 0.56f;
+						float perlinWorley = FastMath.clamp((perlin - erode) / (1f - erode + 1e-4f), 0f, 1f);
+
+						float cauliflower = FastMath.clamp(0.55f * c8 * c8 + 0.45f * c16, 0f, 1f);
+
+						float seam8 = 1f - smooth((f8[1] - f8[0]) / 0.27f);
+						float seam16 = 1f - smooth((f16[1] - f16[0]) / 0.24f);
+						float voronoiVeins = FastMath.clamp(0.68f * seam8 * seam8 + 0.42f * seam16 * seam16, 0f, 1f);
+
+						float warp = fbm3Periodic(u * 4f + 3.1f, v * 4f + 7.7f, w * 4f + 1.9f, 4, 3, 91);
+						put(buf, perlinWorley, cauliflower, voronoiVeins, warp);
+					}
+				}
+			}
+			buf.flip();
+			ArrayList<ByteBuffer> slices = new ArrayList<>(1);
+			slices.add(buf);
+			Image image = new Image(Image.Format.RGBA8, dim, dim, dim, slices, ColorSpace.Linear);
+			Texture3D tex = new Texture3D(image);
+			tex.setWrap(Texture.WrapMode.Repeat);
+			tex.setMinFilter(Texture.MinFilter.BilinearNoMipMaps);
+			tex.setMagFilter(Texture.MagFilter.Bilinear);
+			infernoVolume = tex;
+		}
+		return infernoVolume;
+	}
+
+	private static float[] worleyPoints(int period, java.util.Random rng) {
+		float[] pts = new float[period * period * period * 3];
+		for (int i = 0; i < pts.length; i++)
+			pts[i] = 0.12f + 0.76f * rng.nextFloat();
+		return pts;
+	}
+
+	private static void worley3(float u, float v, float w, int period, float[] pts, float[] outF1F2) {
+		float x = u * period, y = v * period, z = w * period;
+		int cx = (int) Math.floor(x), cy = (int) Math.floor(y), cz = (int) Math.floor(z);
+		int mask = period - 1;
+		float d1 = 1e9f, d2 = 1e9f;
+		for (int dz = -1; dz <= 1; dz++) {
+			int nz = cz + dz;
+			int iz = nz & mask;
+			for (int dy = -1; dy <= 1; dy++) {
+				int ny = cy + dy;
+				int iy = ny & mask;
+				int rowBase = (iz * period + iy) * period;
+				for (int dx = -1; dx <= 1; dx++) {
+					int nx = cx + dx;
+					int idx = (rowBase + (nx & mask)) * 3;
+					float px = nx + pts[idx] - x;
+					float py = ny + pts[idx + 1] - y;
+					float pz = nz + pts[idx + 2] - z;
+					float distSq = px * px + py * py + pz * pz;
+					if (distSq < d1) {
+						d2 = d1;
+						d1 = distSq;
+					} else if (distSq < d2) {
+						d2 = distSq;
+					}
+				}
+			}
+		}
+		outF1F2[0] = FastMath.sqrt(d1);
+		outF1F2[1] = FastMath.sqrt(d2);
+	}
+
+	private static float fbm3Periodic(float x, float y, float z, int period, int octaves, int seed) {
+		float sum = 0f, amp = 0.5f, total = 0f;
+		for (int o = 0; o < octaves; o++) {
+			sum += amp * valueNoise3(x, y, z, period, seed + o * 37);
+			total += amp;
+			x *= 2f;
+			y *= 2f;
+			z *= 2f;
+			period *= 2;
+			amp *= 0.5f;
+		}
+		return sum / total;
+	}
+
+	private static float valueNoise3(float x, float y, float z, int period, int seed) {
+		int x0 = (int) Math.floor(x), y0 = (int) Math.floor(y), z0 = (int) Math.floor(z);
+		float fx = smooth(x - x0), fy = smooth(y - y0), fz = smooth(z - z0);
+		float c000 = lattice3(x0, y0, z0, period, seed);
+		float c100 = lattice3(x0 + 1, y0, z0, period, seed);
+		float c010 = lattice3(x0, y0 + 1, z0, period, seed);
+		float c110 = lattice3(x0 + 1, y0 + 1, z0, period, seed);
+		float c001 = lattice3(x0, y0, z0 + 1, period, seed);
+		float c101 = lattice3(x0 + 1, y0, z0 + 1, period, seed);
+		float c011 = lattice3(x0, y0 + 1, z0 + 1, period, seed);
+		float c111 = lattice3(x0 + 1, y0 + 1, z0 + 1, period, seed);
+		float xy0 = FastMath.interpolateLinear(fy, FastMath.interpolateLinear(fx, c000, c100),
+				FastMath.interpolateLinear(fx, c010, c110));
+		float xy1 = FastMath.interpolateLinear(fy, FastMath.interpolateLinear(fx, c001, c101),
+				FastMath.interpolateLinear(fx, c011, c111));
+		return FastMath.interpolateLinear(fz, xy0, xy1);
+	}
+
+	private static float lattice3(int x, int y, int z, int period, int seed) {
+		x = Math.floorMod(x, period);
+		y = Math.floorMod(y, period);
+		z = Math.floorMod(z, period);
+		int h = x * 374761393 + y * 668265263 + z * 2147483647 + seed * 1597334677;
+		h = (h ^ (h >>> 13)) * 1274126177;
+		return ((h ^ (h >>> 16)) & 0xFFFF) / 65535f;
+	}
+
+	/**
+	 * Acoustic pressure / condensation wave: a single crisp leading Mach front with a soft trailing
+	 * rarefaction vapour halo and subtle azimuthal turbulence (replaces double-ring cartoon
+	 * sprites).
+	 */
+	static synchronized Texture2D pressureWave() {
+		if (pressureWave == null)
+			pressureWave = disc(256, (dx, dy, d, n) -> {
+				float front = 0.89f + 0.025f * (n - 0.5f);
+				if (d > front + 0.045f || d < 0.58f)
+					return new float[] {1f, 1f, 1f, 0f};
+				float outer = 1f - smooth((d - front) / 0.04f);
+				float inner = FastMath.pow(smooth((d - 0.60f) / Math.max(0.05f, front - 0.60f)), 3.4f);
+				float crest = FastMath.exp(-FastMath.sqr((d - front + 0.010f) / 0.016f));
+				// Break the condensation wave into delicate partial Mach vapour arcs rather than a solid O-ring
+				float arcNoise = fbm((dx + 2.2f) * 3.4f, (dy + 2.2f) * 3.4f, 8, 3);
+				float arcMask = smooth((arcNoise - 0.38f) / 0.30f);
+				float wisp = (0.18f + 0.82f * arcMask)
+						* (0.70f + 0.30f * fbm((dx + 1.5f) * 7f, (dy + 1.5f) * 7f, 16, 3));
+				float alpha = FastMath.clamp((0.20f * outer * inner + 0.80f * crest * outer) * wisp, 0f, 1f);
+				return new float[] {0.88f, 0.96f, 1f, alpha};
+			});
+		return pressureWave;
+	}
+
+	/**
+	 * Submerged 3D Mach condensation crescent: catches downwelling sunlight brightly across its
+	 * upper hemisphere and fractures into delicate partial vapour arcs on the flanks so it reads as
+	 * a 3D acoustic pressure dome in water rather than a 360-degree HUD circle.
+	 */
+	static synchronized Texture2D machCrescent() {
+		if (machCrescent == null)
+			machCrescent = disc(256, (dx, dy, d, n) -> {
+				float front = 0.90f + 0.022f * (n - 0.5f);
+				if (d > front + 0.035f || d < 0.64f)
+					return new float[] {1f, 1f, 1f, 0f};
+				float outer = 1f - smooth((d - front) / 0.030f);
+				float inner = FastMath.pow(smooth((d - 0.66f) / Math.max(0.05f, front - 0.66f)), 4.2f);
+				float crest = FastMath.exp(-FastMath.sqr((d - front + 0.008f) / 0.011f));
+				float sunCrescent = FastMath.pow(FastMath.clamp(0.42f + 0.65f * (dy / Math.max(d, 0.1f)), 0.03f, 1f),
+						1.9f);
+				float arcNoise = fbm((dx + 2.5f) * 3.8f, (dy + 1.9f) * 3.8f, 8, 3);
+				float arcMask = smooth((arcNoise - 0.42f) / 0.26f);
+				float alpha = FastMath.clamp(
+						(0.14f * outer * inner + 0.86f * crest * outer) * sunCrescent * (0.14f + 0.86f * arcMask), 0f,
+						1f);
+				return new float[] {0.84f, 0.95f, 1f, alpha};
+			});
+		return machCrescent;
+	}
+
+	/**
+	 * Ballistic white-water geyser spikes and droplet plumes, four in a row: dense frothy water jet
+	 * spines shattering into fine spray droplets for velocity-aligned surface blast eruptions.
+	 */
+	static synchronized Texture2D spraySpike() {
+		if (spraySpike == null)
+			spraySpike = atlas(128, 4, (cell, dx, dy) -> {
+				// +dy is forward along velocity in jME FacingVelocity quads: dense frothy head/spine tapering aft
+				float u = 0.5f * (dy + 1f); // 0 at tail, 1 at jet tip
+				float taper = 0.16f + 0.52f * FastMath.pow(1f - u, 0.65f);
+				float n1 = fbm((dx + 2f + cell * 3f) * 5.5f, (dy + 2f) * 3.2f, 16, 3);
+				float n2 = fbm((dx + 4f + cell * 5f) * 13f, (dy + 3f) * 8f, 32, 3);
+				float across = Math.abs(dx) / Math.max(0.08f, taper * (0.75f + 0.45f * n1));
+				if (across >= 1.15f)
+					return new float[] {1f, 1f, 1f, 0f};
+				float tipFade = smooth((1f - dy) / 0.24f) * smooth((dy + 1f) / 0.42f);
+				float coreSpine = FastMath.exp(-across * across * 3.6f);
+				float droplets = smooth((n2 - 0.42f) / 0.32f) * (1f - smooth((across - 0.55f) / 0.55f));
+				float alpha = FastMath.clamp((0.78f * coreSpine + 0.55f * droplets) * tipFade, 0f, 1f);
+				float shade = 0.86f + 0.14f * coreSpine;
+				return new float[] {shade * 0.97f, shade * 0.99f, Math.min(1f, shade * 1.02f), alpha};
+			});
+		return spraySpike;
+	}
+
+	static synchronized Texture2D foamRing() {
+		if (foamRing == null)
+			foamRing = disc(256, (dx, dy, d, n) -> {
+				float detail = fbm((dx + 2f) * 7f, (dy + 2f) * 7f, 16, 4);
+				float fine = fbm((dx + 3.5f) * 14f, (dy + 3.5f) * 14f, 32, 3);
+				float outer = 1f - smooth((d - 0.70f - 0.18f * (n - 0.5f)) / 0.22f);
+				float cauldronCore = (1f - smooth(d / 0.48f)) * (0.65f + 0.35f * detail);
+				float surfRing = smooth((d - 0.24f) / 0.22f) * smooth((0.48f * n + 0.52f * fine - 0.26f) / 0.42f);
+				float alpha = FastMath.clamp(outer * Math.max(cauldronCore, surfRing), 0f, 1f);
+				return new float[] {0.95f, 0.99f, 1f, alpha};
+			});
+		return foamRing;
+	}
+
+	/**
+	 * Torn submarine hull plating, anechoic tiles, and jagged steel shards, two by two: dark coated
+	 * steel plates and angular fragments with bright sheared metallic edges.
 	 */
 	static synchronized Texture2D debris() {
 		if (debris == null) {
-			int cell = 64, size = cell * 2, corners = 5;
+			int cell = 128, size = cell * 2, corners = 6;
 			ByteBuffer buf = BufferUtils.createByteBuffer(size * size * 4);
 			float[][] radii = new float[4][corners];
 			for (int c = 0; c < 4; c++)
 				for (int k = 0; k < corners; k++)
-					radii[c][k] = 0.15f + 0.85f * lattice(c * 31 + k, 7, 1 << 16);
+					radii[c][k] = 0.24f + 0.72f * lattice(c * 31 + k, 7, 1 << 16);
 			for (int y = 0; y < size; y++) {
 				for (int x = 0; x < size; x++) {
 					int c = (x / cell) + 2 * (y / cell);
 					float dx = ((x % cell) + 0.5f - cell / 2f) / (cell / 2f),
 							dy = ((y % cell) + 0.5f - cell / 2f) / (cell / 2f);
-					float d = FastMath.sqrt(dx * dx + dy * dy);
-					// The shard's outline: radius interpolated round its corners, roughened by noise
-					float a = (FastMath.atan2(dy, dx) + FastMath.PI) / FastMath.TWO_PI * corners;
-					int k0 = (int) a % corners;
-					float r = FastMath.interpolateLinear(a - (int) a, radii[c][k0], radii[c][(k0 + 1) % corners])
-							+ 0.08f * (fbm(x / 6f, y / 6f, 64, 2) - 0.5f);
-					float alpha = FastMath.clamp((r - d) * 20f, 0f, 1f);
-					float n = fbm(x / 10f, y / 10f, 32, 3);
-					float grey = 0.1f + 0.2f * n + 0.18f * FastMath.clamp(1f - (r - d) * 8f, 0f, 1f);
-					put(buf, grey, grey * 0.97f, grey * 0.93f, alpha);
+					boolean plateCell = (c == 0 || c == 3);
+					float alpha;
+					float edgeDist;
+					if (plateCell) {
+						// Bent rectangular hull / anechoic-tile plate with torn ends
+						float bend = 0.14f * (c == 0 ? 1f : -1f) * (dx * dx - 0.35f);
+						float hw = 0.78f + 0.08f * (fbm(x / 10f, y / 10f, 64, 2) - 0.5f);
+						float hh = 0.33f + 0.07f * (fbm(x / 8f + 5f, y / 8f, 64, 2) - 0.5f);
+						float qx = Math.abs(dx) - hw;
+						float qy = Math.abs(dy - bend) - hh;
+						float sdf = Math.max(qx, qy);
+						edgeDist = -sdf;
+						alpha = FastMath.clamp(edgeDist * 26f, 0f, 1f);
+					} else {
+						float d = FastMath.sqrt(dx * dx + dy * dy);
+						float a = (FastMath.atan2(dy, dx) + FastMath.PI) / FastMath.TWO_PI * corners;
+						int k0 = (int) a % corners;
+						float r = FastMath.interpolateLinear(a - (int) a, radii[c][k0], radii[c][(k0 + 1) % corners])
+								+ 0.08f * (fbm(x / 8f, y / 8f, 64, 2) - 0.5f);
+						edgeDist = r - d;
+						alpha = FastMath.clamp(edgeDist * 22f, 0f, 1f);
+					}
+					float n = fbm(x / 14f, y / 14f, 32, 3);
+					// Subtle anechoic tile seam grid + bright sheared metal rim
+					float tileGrid = plateCell && (Math.abs(((dx + 1f) * 3.5f) % 1f - 0.5f) > 0.44f
+							|| Math.abs(((dy + 1f) * 2.0f) % 1f - 0.5f) > 0.44f) ? -0.04f : 0f;
+					float shearedRim = 0.34f * FastMath.clamp(1f - edgeDist * 11f, 0f, 1f);
+					float baseSteel = FastMath.clamp(0.11f + 0.16f * n + tileGrid + shearedRim, 0.05f, 0.85f);
+					put(buf, baseSteel * 0.96f, baseSteel * 0.99f, Math.min(1f, baseSteel * 1.04f), alpha);
 				}
 			}
 			buf.flip();

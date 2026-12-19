@@ -625,6 +625,163 @@ class CinematicDirectorTest {
 				"Expected periodic under-keel sunlit orbits during patrol, got " + underKeelVisits);
 	}
 
+	@Test
+	void splineTransitionsPreserveVelocityContinuityAndFrameSurfaceOnDivePass() throws Exception {
+		Scene scene = new Scene(1920, 960);
+		Vector3f sunDir = new Vector3f(-0.65f, -0.72f, 0.22f).normalizeLocal();
+		scene.director.setSunDirection(sunDir);
+		scene.director.setScripted(true);
+		scene.director.reseed(0x574e4f1ec676d60aL);
+		Node sub = scene.subNodes.get(1);
+		sub.setLocalTranslation(120f, -38f, -80f);
+
+		float dt = 1f / 60f;
+		scene.director.cue(CinematicDirector.ShotType.AERIAL, 1, -1, 8.5f, CinematicDirector.TransitionType.HARD_CUT,
+				new Vector3f(120f, 0f, -80f), new Vector3f(800f, 180f, -600f));
+		Vector3f prevPos = null;
+		Vector3f prevVel = null;
+		for (int f = 0; f < (int) (8.5f * 60); f++) {
+			scene.step(dt);
+			if (prevPos != null) {
+				prevVel = scene.position.subtract(prevPos).divideLocal(dt);
+			}
+			prevPos = scene.position.clone();
+		}
+
+		// Switch from AERIAL into the underwater dive hero spline: no position jump, no velocity reversal,
+		// and no dead-stop freeze when the 2.0 s transition merges into the under-keel pass.
+		scene.director.cue(CinematicDirector.ShotType.IDLE_HERO, 1, -1, 5.0f,
+				CinematicDirector.TransitionType.SLOW_DESCENT, null, null);
+		float minSpeedDuringDiveAndPass = Float.MAX_VALUE;
+		float maxFrameAccelStep = 0f;
+		for (int f = 0; f < (int) (5.0f * 60); f++) {
+			scene.step(dt);
+			Vector3f stepDelta = scene.position.subtract(prevPos);
+			assertTrue(stepDelta.length() < 6.0f,
+					"Camera jumped " + stepDelta.length() + " m in a single frame at f=" + f);
+			Vector3f vel = stepDelta.divide(dt);
+			minSpeedDuringDiveAndPass = Math.min(minSpeedDuringDiveAndPass, vel.length());
+			if (prevVel != null) {
+				maxFrameAccelStep = Math.max(maxFrameAccelStep, vel.distance(prevVel));
+			}
+			prevPos.set(scene.position);
+			prevVel = vel;
+		}
+		assertTrue(minSpeedDuringDiveAndPass > 3.5f,
+				"Camera should glide continuously through dive and under-keel pass without stopping, minSpeed="
+						+ minSpeedDuringDiveAndPass);
+		assertTrue(maxFrameAccelStep < 35f,
+				"Spline transition produced an abrupt velocity snap: max dv=" + maxFrameAccelStep + " m/s per frame");
+		assertTrue(scene.position.y < scene.look.y,
+				"End of dive pass should still tilt upward past the submarine toward the surface");
+	}
+
+	@Test
+	void shallowSurfaceBreakingDetonationFramesFromAboveWaterWhileDeepBlastStaysSubmerged() throws Exception {
+		Scene scene = new Scene(1920, 960);
+		scene.director.setScripted(true);
+		scene.director.reseed(123L);
+
+		// Surface-breaking blast at y = -2 m: camera must rise above the waves with full water surface visible.
+		scene.director.cue(CinematicDirector.ShotType.DETONATION, 1001, 2, 3.2f,
+				CinematicDirector.TransitionType.HARD_CUT, new Vector3f(250f, -2f, -180f), null);
+		scene.step(1f / 60f);
+		assertTrue(scene.position.y > 12f,
+				"Shallow surface-breaking detonation should frame from above water, got camY=" + scene.position.y);
+		assertEquals(1f, scene.director.waterOpacity(), 1e-4f,
+				"Above-water detonation framing must keep the ocean surface visible");
+
+		// Deep blast at y = -140 m: camera must remain underwater.
+		scene.director.cue(CinematicDirector.ShotType.DETONATION, 1002, 2, 3.2f,
+				CinematicDirector.TransitionType.HARD_CUT, new Vector3f(250f, -140f, -180f), null);
+		scene.step(1f / 60f);
+		assertTrue(scene.position.y <= -3f,
+				"Deep underwater detonation must keep the camera submerged, got camY=" + scene.position.y);
+	}
+
+	@Test
+	void smoothTransitionBetweenShotsOfARunningTorpedoKeepsTheCameraVelocity() throws Exception {
+		Scene scene = new Scene(1920, 1080);
+		scene.director.setScripted(true);
+		scene.director.reseed(7L);
+		int weaponId = scene.nextTorpedoId;
+		scene.launch(new Vector3f(0, -100, 1500), 0);
+		Node weapon = scene.torpedoNodes.get(weaponId);
+		float dt = 1f / 60f;
+		float speed = 25f; // the test torpedo heads along -Z
+
+		scene.director.cue(CinematicDirector.ShotType.TORPEDO_CHASE, weaponId, 2, 6f,
+				CinematicDirector.TransitionType.HARD_CUT, null, null);
+		Vector3f prevPos = null;
+		Vector3f prevVel = null;
+		for (int f = 0; f < 60; f++) {
+			weapon.move(0, 0, -speed * dt);
+			scene.step(dt);
+			if (prevPos != null)
+				prevVel = scene.position.subtract(prevPos).divideLocal(dt);
+			prevPos = scene.position.clone();
+		}
+		Vector3f chaseVel = prevVel.clone();
+		assertEquals(speed, chaseVel.length(), 2f, "The chase camera should ride along with the torpedo");
+
+		// Both shots ride with the same weapon, so the camera must keep its speed through the blend: the
+		// torpedo's own motion is part of where the incoming shot is going, not something to catch up with.
+		scene.director.cue(CinematicDirector.ShotType.TORPEDO_POV, weaponId, 2, 6f,
+				CinematicDirector.TransitionType.SMOOTH_PAN, null, null);
+		float maxVelocityStep = 0f;
+		for (int f = 0; f < 90; f++) {
+			weapon.move(0, 0, -speed * dt);
+			scene.step(dt);
+			Vector3f vel = scene.position.subtract(prevPos).divideLocal(dt);
+			maxVelocityStep = Math.max(maxVelocityStep, vel.distance(prevVel));
+			if (f < 3)
+				assertTrue(vel.distance(chaseVel) < 1.5f, "The blend must set off at the outgoing camera's velocity, "
+						+ chaseVel + ", but moved at " + vel + " on frame " + f);
+			prevPos.set(scene.position);
+			prevVel = vel;
+		}
+		assertTrue(maxVelocityStep < 3f,
+				"The camera lurched during the blend: velocity changed by " + maxVelocityStep + " m/s in one frame");
+	}
+
+	@Test
+	void torpedoLostDuringASmoothTransitionLeavesTheCameraAtRest() throws Exception {
+		Scene scene = new Scene(1920, 1080);
+		scene.director.setScripted(true);
+		scene.director.reseed(7L);
+		int weaponId = scene.nextTorpedoId;
+		scene.launch(new Vector3f(0, -100, 1500), 0);
+		Node weapon = scene.torpedoNodes.get(weaponId);
+		float dt = 1f / 60f;
+		float speed = 25f;
+
+		scene.director.cue(CinematicDirector.ShotType.TORPEDO_CHASE, weaponId, 2, 6f,
+				CinematicDirector.TransitionType.HARD_CUT, null, null);
+		for (int f = 0; f < 60; f++) {
+			weapon.move(0, 0, -speed * dt);
+			scene.step(dt);
+		}
+		scene.director.cue(CinematicDirector.ShotType.TORPEDO_POV, weaponId, 2, 6f,
+				CinematicDirector.TransitionType.SMOOTH_PAN, null, null);
+		for (int f = 0; f < 6; f++) {
+			weapon.move(0, 0, -speed * dt);
+			scene.step(dt);
+		}
+
+		// The weapon goes while the blend is still running: the shot holds its last framing, and the blend must
+		// settle onto it instead of being fed its own output back as the place to blend to.
+		scene.torpedoNodes.remove(weaponId);
+		scene.launches.remove(weaponId);
+		Vector3f whenLost = scene.position.clone();
+		for (int f = 0; f < 180; f++)
+			scene.step(dt);
+		assertTrue(scene.position.distance(whenLost) < 45f,
+				"The camera ran away after its torpedo was lost, by " + scene.position.distance(whenLost) + " m");
+		Vector3f settled = scene.position.clone();
+		scene.step(dt);
+		assertTrue(scene.position.distance(settled) < 0.01f, "The camera should be at rest once the blend is over");
+	}
+
 	private static float horizontalHullScreenDirection(Camera camera, Node subNode) {
 		Vector3f bow = subNode.getLocalRotation().mult(new Vector3f(0f, -33f, 0f))
 				.addLocal(subNode.getLocalTranslation());

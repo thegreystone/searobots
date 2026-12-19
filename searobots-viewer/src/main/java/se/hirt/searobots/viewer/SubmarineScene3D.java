@@ -699,6 +699,9 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			}
 			var requested = pendingWorld.getAndSet(null);
 			if (requested != null) {
+				clearTransientBattleEffects();
+				latestSnapshots = List.of();
+				latestTorpedoSnapshots = List.of();
 				worldInstalled = false;
 				loadingFailed = false;
 				loadingFinishedFrame = -1;
@@ -1864,6 +1867,18 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		return (sim != null && sim.isPaused() && showreel == null) || (capture != null && capture.freezing());
 	}
 
+	/**
+	 * Lets the wake of a torpedo that is gone die away: no new bubbles, and those in the water live
+	 * out their time, or hold still while {@code paused}. A live torpedo's wake emitter is disabled
+	 * during a pause, and a disabled emitter never ages its particles, so one whose torpedo went
+	 * during the pause has to be enabled again here. Returns true once no bubble is left.
+	 */
+	static boolean wakeSpent(ParticleEmitter wake, boolean paused) {
+		wake.setEnabled(!paused);
+		wake.setParticlesPerSec(0);
+		return wake.getNumVisibleParticles() == 0;
+	}
+
 	// ── Showreel access (see Showreel) ──
 
 	/**
@@ -2378,13 +2393,13 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		// Read start time from config
 		startTime = showreel != null ? showreel.timeOfDay() : world.config().startTime();
 
-		// Clear previous vehicle models and overlays
+		// Clear previous vehicle models, transient battle effects, and overlays
+		clearTransientBattleEffects();
 		for (Node n : subNodes.values())
 			n.removeFromParent();
 		subNodes.clear();
 		teamLightsOut.clear();
 		deathPropSpin.clear();
-		bubbleEmitters.clear();
 		seenTorpedoes.clear();
 		tubeDoorOpenUntil.clear();
 		tubeDoorAngle.clear();
@@ -2965,6 +2980,20 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		var snapshots = latestSnapshots;
 		long tick = latestTick;
 
+		// If simulation time rewound (replay scrub, rerun, or new match before terrain swap), clear stale effects
+		if (lastTrailTick >= 0 && tick < lastTrailTick) {
+			if (wrecks != null)
+				wrecks.clear();
+			if (explosions != null)
+				explosions.clear();
+			pendingDetonations.clear();
+			trailBuffers.values().forEach(java.util.Deque::clear);
+			trailNodes.values().forEach(Node::detachAllChildren);
+			routeBuffers.values().forEach(java.util.List::clear);
+			routeNodes.values().forEach(Node::detachAllChildren);
+			lastTrailTick = -1;
+		}
+
 		for (var snap : snapshots) {
 			int id = snap.id();
 			var pos = snap.pose().position();
@@ -3093,6 +3122,32 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 				updateOverlayGeometry(rtNode);
 		}
 		lastTrailTick = tick;
+	}
+
+	private void clearTransientBattleEffects() {
+		if (wrecks != null)
+			wrecks.clear();
+		if (explosions != null)
+			explosions.clear();
+		if (sonarPings != null)
+			sonarPings.clear();
+		pendingDetonations.clear();
+		for (Node n : torpedoNodes.values())
+			n.removeFromParent();
+		torpedoNodes.clear();
+		for (ParticleEmitter e : torpedoBubbles.values())
+			e.removeFromParent();
+		torpedoBubbles.clear();
+		for (Geometry g : torpedoCollisionGeoms.values())
+			g.removeFromParent();
+		torpedoCollisionGeoms.clear();
+		for (ParticleEmitter e : bubbleEmitters.values())
+			e.removeFromParent();
+		bubbleEmitters.clear();
+		if (crosshairNode != null)
+			crosshairNode.setCullHint(Spatial.CullHint.Always);
+		if (interceptMarker != null)
+			interceptMarker.setCullHint(Spatial.CullHint.Always);
 	}
 
 	private static boolean historyNeedsUpdate(Node node, long tick) {
@@ -3502,9 +3557,10 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		// ── Torpedo 3D rendering ──
 		var torpSnapshots = latestTorpedoSnapshots;
 		updateTubeDoors(snapshots, torpSnapshots, tpf);
-		// Remove nodes for torpedoes that no longer exist
-		var activeTorpIds = torpSnapshots.stream().mapToInt(TorpedoSnapshot::id).boxed()
-				.collect(java.util.stream.Collectors.toSet());
+		// Remove 3D models immediately for torpedoes that have detonated or expired so an intact
+		// weapon never lingers inside its own explosion while the camera shakes.
+		var activeTorpIds = torpSnapshots.stream().filter(ts -> ts.alive() && !ts.detonated())
+				.mapToInt(TorpedoSnapshot::id).boxed().collect(java.util.stream.Collectors.toSet());
 		torpedoNodes.entrySet().removeIf(entry -> {
 			if (!activeTorpIds.contains(entry.getKey())) {
 				entry.getValue().removeFromParent();
@@ -3514,7 +3570,7 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		});
 
 		for (var ts : torpSnapshots) {
-			if (!ts.alive())
+			if (!ts.alive() || ts.detonated())
 				continue;
 			var tPos = ts.pose().position();
 			float tx = (float) tPos.x();
@@ -3629,8 +3685,9 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			}
 			return false;
 		});
+		boolean wakesPaused = effectsPaused(getActiveSim());
 		torpedoBubbles.entrySet().removeIf(entry -> {
-			if (!activeTorpIds.contains(entry.getKey())) {
+			if (!activeTorpIds.contains(entry.getKey()) && wakeSpent(entry.getValue(), wakesPaused)) {
 				entry.getValue().removeFromParent();
 				return true;
 			}
@@ -3667,20 +3724,34 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		var simNow = getActiveSim();
 		boolean skipStale = simNow != null && simNow.getSpeedMultiplier() > DETONATION_SKIP_SPEED;
 		for (Detonation d; (d = pendingDetonations.poll()) != null;) {
+			Node lingeringTorp = torpedoNodes.remove(d.torpedo().id());
+			if (lingeringTorp != null)
+				lingeringTorp.removeFromParent();
+			ParticleEmitter lingeringWake = torpedoBubbles.get(d.torpedo().id());
+			if (lingeringWake != null)
+				lingeringWake.setParticlesPerSec(0);
 			if (skipStale && d.tick() < latestTick - DETONATION_MAX_AGE_TICKS)
 				continue;
-			var tPos = d.torpedo().pose().position();
+			var tPose = d.torpedo().pose();
+			var tPos = tPose.position();
+			float hdg = (float) tPose.heading();
+			float pit = (float) tPose.pitch();
+			Vector3f torpFwd = new Vector3f(FastMath.sin(hdg) * FastMath.cos(pit), FastMath.sin(pit),
+					-FastMath.cos(hdg) * FastMath.cos(pit));
 			var ec = d.torpedo().color();
 			boolean subHit = false;
 			for (var s : d.submarines())
 				subHit |= s.pose().position().distanceTo(tPos) < EXPLOSION_HIT_RANGE;
-			var blast = explosions.spawn(new Vector3f((float) tPos.x(), (float) tPos.z(), (float) -tPos.y()),
+			var blast = explosions.spawn(new Vector3f((float) tPos.x(), (float) tPos.z(), (float) -tPos.y()), torpFwd,
 					new ColorRGBA(ec.getRed() / 255f, ec.getGreen() / 255f, ec.getBlue() / 255f, 1f), subHit);
 			if (capture != null)
 				capture.onDetonation(blast, subHit);
 		}
 
-		wrecks.retain(snapshots.stream().map(SubmarineSnapshot::id).collect(java.util.stream.Collectors.toSet()));
+		// Retain wreck bubbles and surface oil slicks only for submarines that are currently dead (hp <= 0),
+		// so starting a new seed or rewinding a replay immediately disposes previous wrecks even when sub IDs repeat.
+		wrecks.retain(snapshots.stream().filter(s -> s.hp() <= 0).map(SubmarineSnapshot::id)
+				.collect(java.util.stream.Collectors.toSet()));
 
 		// Animate the explosions; they hold still while the simulation is paused
 		var simForExplosions = getActiveSim();

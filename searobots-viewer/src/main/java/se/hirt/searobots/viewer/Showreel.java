@@ -415,7 +415,7 @@ final class Showreel {
 			fade = Math.max(fade, (float) ((time - (plan.length() - fadeOut)) / fadeOut));
 		overlay.setFade(smooth(fade));
 		overlay.setFlash(beat.entry() == ShowreelPlan.Entry.FLASH
-				? 0.85f * (float) Math.pow(Math.max(0, 1 - local / 0.5), 1.6) : 0);
+				? 0.07f * (float) Math.pow(Math.max(0, 1 - local / 0.08), 2.0) : 0);
 
 		if (noCards) {
 			overlay.showCard(null, 0);
@@ -429,8 +429,11 @@ final class Showreel {
 		}
 
 		if (!noOverlays && beat.caption() != null && beat.seconds() >= 2.5) {
-			double in = ramp(local, 0.35, 0.8), out = 1 - ramp(local, beat.seconds() - 0.45, beat.seconds() - 0.1);
-			overlay.showCaption(beat.caption(), smooth((float) Math.min(in, out)), (float) ramp(local, 0.35, 1.0));
+			double capStart = (beat.entry() == ShowreelPlan.Entry.DESCENT && beat.seconds() >= 4.0) ? 0.78 : 0.35;
+			double in = ramp(local, capStart, capStart + 0.45);
+			double out = 1 - ramp(local, beat.seconds() - 0.45, beat.seconds() - 0.1);
+			overlay.showCaption(beat.caption(), smooth((float) Math.min(in, out)),
+					(float) ramp(local, capStart, capStart + 0.65));
 		} else {
 			overlay.showCaption(null, 0, 0);
 		}
