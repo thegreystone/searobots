@@ -303,5 +303,19 @@ class ExplosionEffectsTest {
 		float partialScale = root.getChild("blastGas").getLocalScale().x;
 		assertEquals(Math.cbrt(0.35), partialScale / fullScale, 1e-4,
 				"Partial-yield sympathetic detonation should scale blast radius by cbrt(yield)");
+
+		// Deep non-breaching blast (-172 m): surface boil stays a flat foam patch without airborne jets or sky mist
+		effects.clear();
+		effects.spawn(new Vector3f(0f, -172f, 0f), new Vector3f(0f, 0f, -1f), ColorRGBA.Orange, true);
+		cam.setLocation(new Vector3f(0f, 80f, 450f));
+		cam.lookAt(new Vector3f(0f, 0f, 0f), Vector3f.UNIT_Y);
+		for (int i = 0; i < 160; i++) {
+			effects.update(0.05f, false);
+		}
+		assertNotNull(root.getChild("blastFoam"), "Deep blast boil should still leave a flat sea-surface foam ring");
+		org.junit.jupiter.api.Assertions.assertNull(root.getChild("blastJets"),
+				"Deep non-breaching blast should not launch ballistic geyser spikes into the air");
+		org.junit.jupiter.api.Assertions.assertNull(root.getChild("blastSurge"),
+				"Deep non-breaching blast should not spawn tall airborne mist clouds above the waves");
 	}
 }

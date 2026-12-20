@@ -198,6 +198,7 @@ final class CinematicDirector {
 	private FlyByIntent flyByIntent = FlyByIntent.CLOSE_BEAM_GRAZE;
 	private float orbitSweepSign = 1f;
 	private boolean firstUnderwaterDivePending = true;
+	private boolean prevShotWasUnderKeelSnell;
 	private final Deque<String> recentShotSignatures = new ArrayDeque<>(4);
 
 	private float idleOrbitAngle;
@@ -361,8 +362,11 @@ final class CinematicDirector {
 				outLookAt.set(fromLookAt);
 			} else {
 				transitionTimer = Math.max(0f, transitionTimer - tpf);
-				if (transitionTimer > 0f)
+				if (transitionTimer > 0f) {
 					blendFromOutgoingCamera(tpf, outPos, outLookAt);
+					if (isCurrentShotUnderwater())
+						keepOutOfHulls(outPos);
+				}
 			}
 		}
 
@@ -450,6 +454,7 @@ final class CinematicDirector {
 	void reseed(long seed) {
 		rng.setSeed(seed);
 		firstUnderwaterDivePending = true;
+		prevShotWasUnderKeelSnell = false;
 		sunlitOrbitAge = 0f;
 		pendingReverseSubjectId = -1;
 		lastPingCutTime = -100f;
@@ -828,6 +833,7 @@ final class CinematicDirector {
 					TransitionType.HARD_CUT);
 		}
 		ShotType prevType = currentShot != null ? currentShot.type : null;
+		int prevSubject = currentShot != null ? currentShot.subjectId : -1;
 		// Look up any pre-stored detonation coordinates before deciding whether this shot stays submerged.
 		if (shot.type == ShotType.DETONATION) {
 			Vector3f position = detonationPositions.get(shot.subjectId);
@@ -871,7 +877,9 @@ final class CinematicDirector {
 		shotTimer = 0;
 		transitionTimer = shot.transition.duration;
 		if (shot.transition == TransitionType.SMOOTH_PAN) {
-			float desired = prevType == ShotType.DETONATION && shot.type == ShotType.SUB_DEATH ? 1.55f : 1.25f;
+			boolean longHullSweep = (prevType == ShotType.DETONATION && shot.type == ShotType.SUB_DEATH)
+					|| (prevType == ShotType.IDLE_HERO && shot.type == ShotType.TORPEDO_LAUNCH);
+			float desired = longHullSweep ? 1.55f : 1.25f;
 			transitionTimer = scripted ? Math.min(desired, Math.max(0.55f, shot.duration * 0.40f)) : desired;
 		} else if (scripted && shot.transition == TransitionType.SLOW_DESCENT && fromPos.y > 0f && fromPos.y < 60f) {
 			transitionTimer = Math.min(transitionTimer, 2.0f);
@@ -886,13 +894,15 @@ final class CinematicDirector {
 		boolean divingFromSurface = (leavingOverhead && shot.transition != TransitionType.HARD_CUT)
 				|| shot.transition == TransitionType.SLOW_DESCENT;
 		selectShotIntent(shot, divingFromSurface);
+		boolean keepOutgoingSide = shot.transition == TransitionType.SMOOTH_PAN && prevSubject == shot.subjectId
+				&& hasLastCamSample && !isTorpedoEntity(shot.subjectId);
 		if (shot.type == ShotType.IDLE_ORBIT || shot.type == ShotType.IDLE_HERO || shot.type == ShotType.IDLE_FLY_BY
 				|| shot.type == ShotType.TORPEDO_TRACK || shot.type == ShotType.TORPEDO_LAUNCH
 				|| shot.type == ShotType.TORPEDO_CHASE || shot.type == ShotType.TORPEDO_POV
 				|| shot.type == ShotType.SONAR_WIDE || shot.type == ShotType.PING_DETECTION
 				|| shot.type == ShotType.NEAR_MISS || shot.type == ShotType.DETONATION
 				|| shot.type == ShotType.SUB_DEATH)
-			closeOrbitSide = pickOrbitSide(shot.type, shot.subjectId);
+			closeOrbitSide = pickOrbitSide(shot.type, shot.subjectId, keepOutgoingSide);
 
 		// Reset shot-specific state
 		if (shot.type == ShotType.IDLE_FLY_BY) {
@@ -936,6 +946,14 @@ final class CinematicDirector {
 				if (best != null) {
 					camDir.interpolateLocal(best, 0.72f).normalizeLocal();
 				}
+				if (blastSubDist > 3.5f) {
+					// Orbit gently toward the struck hull's broadside rather than behind the expanding
+					// cavitation cloud so the rebound bubble sphere never eclipses the submarine.
+					float tangentTowardSub = camDir.z * blastToSub.x - camDir.x * blastToSub.z;
+					if (Math.abs(tangentTowardSub) > 1e-3f) {
+						orbitSweepSign = tangentTowardSub > 0f ? 1f : -1f;
+					}
+				}
 			}
 			if (camDir.lengthSquared() > 1e-4f) {
 				idleOrbitAngle = FastMath.atan2(camDir.x, camDir.z);
@@ -944,7 +962,8 @@ final class CinematicDirector {
 		if (shot.type == ShotType.SUB_DEATH) {
 			Node victim = subNodes.get(shot.subjectId);
 			if (victim != null) {
-				Vector3f fromVictim = lastCamPos.subtract(victim.getLocalTranslation()).setY(0f);
+				Vector3f victimPos = victim.getLocalTranslation();
+				Vector3f fromVictim = lastCamPos.subtract(victimPos).setY(0f);
 				Vector3f camDir = fromVictim.lengthSquared() > 4f ? fromVictim.normalize()
 						: new Vector3f(FastMath.sin(idleOrbitAngle), 0f, FastMath.cos(idleOrbitAngle));
 				Vector3f keel = victim.getLocalRotation().mult(new Vector3f(0f, -1f, 0f)).setY(0f);
@@ -954,8 +973,24 @@ final class CinematicDirector {
 					if (perp.dot(camDir) < 0f) {
 						perp.negateLocal();
 					}
-					// Bias away from dead end-on views so the sinking hull's full broadside profile reads clearly.
-					if (Math.abs(camDir.dot(keel)) > 0.72f) {
+					Vector3f blastOffset = prevType == ShotType.DETONATION ? detonationPos.subtract(victimPos).setY(0f)
+							: Vector3f.ZERO;
+					if (blastOffset.lengthSquared() > 9f && blastOffset.lengthSquared() < 110f * 110f) {
+						// Keep the sinking crane pass on the unobstructed 3/4 broadside away from the
+						// lingering detonation bubble cloud, preserving the outgoing lateral hull side.
+						float alongBlast = keel.dot(blastOffset);
+						Vector3f clearEnd = alongBlast <= 0f ? keel : keel.negate();
+						float minClearDot = FastMath.clamp(Math.abs(alongBlast) / 85f, 0.28f, 0.44f);
+						float curClearDot = FastMath.clamp(camDir.dot(clearEnd), minClearDot, 0.52f);
+						camDir.set(perp).multLocal(FastMath.sqrt(Math.max(0f, 1f - curClearDot * curClearDot)))
+								.addLocal(clearEnd.mult(curClearDot)).normalizeLocal();
+						Vector3f sweepGoal = curClearDot > 0.38f ? perp : clearEnd;
+						float tangent = camDir.z * sweepGoal.x - camDir.x * sweepGoal.z;
+						if (Math.abs(tangent) > 1e-3f) {
+							orbitSweepSign = tangent > 0f ? 1f : -1f;
+						}
+					} else if (Math.abs(camDir.dot(keel)) > 0.72f) {
+						// Bias away from dead end-on views so the sinking hull's full broadside profile reads clearly.
 						camDir.interpolateLocal(perp, 0.58f).normalizeLocal();
 					}
 				}
@@ -1035,12 +1070,47 @@ final class CinematicDirector {
 		float phi0L = 1f - tauL3 * (10f - 15f * tauL + 6f * tauL2);
 		float phi1L = tauL * (1f - tauL2 * (6f - 8f * tauL + 3f * tauL2));
 
+		Vector3f targetNow = outPos.clone();
 		outPos.addLocal(phi0 * transPosOffset.x + phi1 * totalDur * transPosVelOffset.x,
 				phi0 * transPosOffset.y + phi1 * totalDur * transPosVelOffset.y,
 				phi0 * transPosOffset.z + phi1 * totalDur * transPosVelOffset.z);
 		outLookAt.addLocal(phi0L * transLookOffset.x + phi1L * lookDur * transLookVelOffset.x,
 				phi0L * transLookOffset.y + phi1L * lookDur * transLookVelOffset.y,
 				phi0L * transLookOffset.z + phi1L * lookDur * transLookVelOffset.z);
+		if (isCurrentShotUnderwater() && !transitionFromAbove && currentShot != null && currentShot.subjectId >= 0
+				&& !isTorpedoEntity(currentShot.subjectId)) {
+			arcAroundSameHull(tau, targetNow, outPos, outLookAt);
+		}
+	}
+
+	/**
+	 * Curves longitudinal stern-to-bow (or bow-to-stern) smooth pans out around the submarine's
+	 * broadside with a C1-preserving bell ({@code (4 * tau * (1 - tau))^2}), so transitions such as
+	 * hunter target-lock into bow launch sweep past the flank instead of skimming over the deck and
+	 * conning tower.
+	 */
+	private void arcAroundSameHull(float tau, Vector3f targetNow, Vector3f outPos, Vector3f outLookAt) {
+		Node sub = subNodes.get(currentShot.subjectId);
+		if (sub == null)
+			return;
+		Vector3f subPos = sub.getLocalTranslation();
+		var rotInv = sub.getLocalRotation().inverse();
+		Vector3f fromLocal = rotInv.mult(fromPos.subtract(subPos));
+		Vector3f toLocal = rotInv.mult(targetNow.subtract(subPos));
+		if (Math.abs(fromLocal.y - toLocal.y) <= 34f || Math.min(fromLocal.y, toLocal.y) >= 18f
+				|| Math.max(fromLocal.y, toLocal.y) <= -18f)
+			return;
+		float window = 4f * tau * (1f - tau);
+		float bell = window * window;
+		Vector3f blendedLocal = rotInv.mult(outPos.subtract(subPos));
+		float sideSign = Math.abs(toLocal.x) >= 1f ? Math.signum(toLocal.x) : closeOrbitSide;
+		float desiredBeam = isSurfaceShip(currentShot.subjectId) ? 58f : 34f;
+		float arcOut = Math.max(0f, desiredBeam - blendedLocal.x * sideSign) * bell;
+		if (arcOut > 0f) {
+			Vector3f sideWorld = sub.getLocalRotation().mult(Vector3f.UNIT_X).multLocal(sideSign * arcOut);
+			outPos.addLocal(sideWorld);
+			outLookAt.interpolateLocal(subPos, 0.32f * bell);
+		}
 	}
 
 	/**
@@ -1432,7 +1502,9 @@ final class CinematicDirector {
 	private void computeDetonation(float tpf, Vector3f outPos, Vector3f outLookAt) {
 		float u = softEase(passProgress());
 		detonationPullback += tpf * 22f;
-		idleOrbitAngle += 0.38f * orbitSweepSign * tpf;
+		Node struck = findDetonationHullNode(currentShot);
+		float orbitSpeed = (struck != null && detonationPos.y <= SURFACE_BLAST_CAMERA_DEPTH) ? 0.15f : 0.38f;
+		idleOrbitAngle += orbitSpeed * orbitSweepSign * tpf;
 
 		// Shallow / surface-breaking blasts erupt into a towering dome, spall ring, and spray column:
 		// frame them from above the ocean waves so the water plume and ocean surface shine cleanly.
@@ -1465,7 +1537,6 @@ final class CinematicDirector {
 		// Submerged detonation: smooth pullback orbit spline framing both the inferno and nearby struck hull.
 		float dist = 68f + Math.max(detonationPullback * 0.42f, evalSpline(u, 0f, 15f, 35f, 56f));
 		float elev = evalSpline(u, 9f, 15f, 22f, 29f);
-		Node struck = findDetonationHullNode(currentShot);
 		Vector3f lookTarget = struck != null
 				? new Vector3f(detonationPos).interpolateLocal(struck.getLocalTranslation(), 0.28f) : detonationPos;
 
@@ -1527,7 +1598,7 @@ final class CinematicDirector {
 		}
 
 		Vector3f subPos = node.getLocalTranslation();
-		float orbitRate = 0.14f * orbitSweepSign; // rad/s
+		float orbitRate = 0.07f * orbitSweepSign; // rad/s
 		idleOrbitAngle += orbitRate * tpf;
 		float u = softEase(passProgress());
 		float dist = evalSpline(u, 68f, 78f, 90f, 102f);
@@ -1789,7 +1860,7 @@ final class CinematicDirector {
 		float minimumRange = Math.max(400f, (280f - outLookAt.y) / direction.y);
 		outPos.set(outLookAt).addLocal(direction.mult(minimumRange));
 		frameEntities(subs, outPos, outLookAt, framedIds.stream().mapToInt(Integer::intValue).toArray());
-		float pullback = 1f + 0.08f * passProgress();
+		float pullback = 1.28f + 0.08f * passProgress();
 		outPos.subtractLocal(outLookAt).multLocal(pullback).addLocal(outLookAt);
 	}
 
@@ -2247,10 +2318,12 @@ final class CinematicDirector {
 			orbitSweepSign = -orbitSweepSign;
 
 		if (shot.type != ShotType.IDLE_ORBIT && shot.type != ShotType.IDLE_HERO && shot.type != ShotType.IDLE_FLY_BY) {
+			prevShotWasUnderKeelSnell = false;
 			return;
 		}
 		if (isTorpedoEntity(shot.subjectId)) {
 			orbitIntent = OrbitIntent.BEAM_READABLE;
+			prevShotWasUnderKeelSnell = false;
 			return;
 		}
 
@@ -2262,57 +2335,63 @@ final class CinematicDirector {
 		float throttle = subjectThrottle(shot.subjectId);
 		boolean canLookUp = !surfaceShip && canLookUpIntoSun(pos);
 		boolean firstDive = firstUnderwaterDivePending;
+		boolean avoidBackToBackSnell = prevShotWasUnderKeelSnell;
 		if (isUnderwaterShot(shot.type))
 			firstUnderwaterDivePending = false;
 
 		if (shot.type == ShotType.IDLE_ORBIT) {
 			boolean dueForSunlitOrbit = sunlitOrbitAge >= SUNLIT_ORBIT_INTERVAL;
-			if ((scripted || firstDive || divingFromSurface || dueForSunlitOrbit) && canLookUp
+			if (!avoidBackToBackSnell && (scripted || firstDive || divingFromSurface || dueForSunlitOrbit) && canLookUp
 					&& !wasRecentlyUsed("ORBIT:UNDER_KEEL_SUN_ORBIT")) {
 				orbitIntent = OrbitIntent.UNDER_KEEL_SUN_ORBIT;
-			} else if (scripted && depth < 65f && !wasRecentlyUsed("ORBIT:DORSAL_CAUSTICS_ARC")) {
+			} else if (scripted && depth < 105f && !wasRecentlyUsed("ORBIT:DORSAL_CAUSTICS_ARC")) {
 				orbitIntent = OrbitIntent.DORSAL_CAUSTICS_ARC;
 			} else {
 				orbitIntent = pickBestIntent(OrbitIntent.values(), intent -> switch (intent) {
-				case UNDER_KEEL_SUN_ORBIT -> !canLookUp ? -10f
-						: 1.38f * FastMath.clamp((155f - depth) / 95f, 0.45f, 1f) + (divingFromSurface ? 0.45f : 0f);
+				case UNDER_KEEL_SUN_ORBIT -> !canLookUp ? -10f : 1.38f * FastMath.clamp((155f - depth) / 95f, 0.45f, 1f)
+						+ (divingFromSurface ? 0.45f : 0f) - (avoidBackToBackSnell ? 1.65f : 0f);
 				case DORSAL_CAUSTICS_ARC ->
-					surfaceShip ? 1.15f : (depth < 65f ? 1.32f : 0.45f) + (clearance < 36f ? 0.55f : 0f);
+					surfaceShip ? 1.15f : (depth < 105f ? 1.32f : 0.45f) + (clearance < 36f ? 0.55f : 0f);
 				case STERN_WAKE_SPIRAL -> (throttle > 0.55f ? 1.12f : 0.62f) + (depth > 110f ? 0.28f : 0f);
 				case BEAM_READABLE -> 1.05f;
 				}, "ORBIT:");
 			}
-			if (orbitIntent == OrbitIntent.UNDER_KEEL_SUN_ORBIT)
+			prevShotWasUnderKeelSnell = orbitIntent == OrbitIntent.UNDER_KEEL_SUN_ORBIT;
+			if (prevShotWasUnderKeelSnell)
 				sunlitOrbitAge = 0f;
 			recordSignature("ORBIT:" + orbitIntent.name());
 		} else if (shot.type == ShotType.IDLE_HERO) {
 			boolean explicitTargetLock = shot.secondaryId >= 0 && !divingFromSurface;
 			if (explicitTargetLock && !wasRecentlyUsed("HERO:HUNTER_EYELINE")) {
 				heroIntent = HeroIntent.HUNTER_EYELINE;
-			} else if ((firstDive || divingFromSurface) && canLookUp
+			} else if (!avoidBackToBackSnell && (firstDive || divingFromSurface) && canLookUp
 					&& !wasRecentlyUsed("HERO:DESCENT_SNELL_SILHOUETTE")) {
 				heroIntent = HeroIntent.DESCENT_SNELL_SILHOUETTE;
 			} else {
 				boolean stalking = explicitTargetLock || hasTargetLockOrCloseContact(shot.subjectId);
 				heroIntent = pickBestIntent(HeroIntent.values(), intent -> switch (intent) {
 				case DESCENT_SNELL_SILHOUETTE -> !canLookUp ? -10f
-						: (divingFromSurface ? 1.55f : 0.95f) * FastMath.clamp((140f - depth) / 100f, 0.25f, 1f);
+						: (divingFromSurface ? 1.55f : 0.95f) * FastMath.clamp((140f - depth) / 100f, 0.25f, 1f)
+								- (avoidBackToBackSnell ? 1.65f : 0f);
 				case HUNTER_EYELINE -> stalking ? 1.42f : 0.35f;
 				case KEEL_TO_SAIL_ASCENT -> (!surfaceShip && clearance >= 32f && depth < 165f) ? 1.18f : -5f;
 				case WAKE_OVERTAKE -> (throttle > 0.50f ? 1.20f : 0.65f) + (depth > 90f ? 0.35f : 0f);
 				case SUNLIT_BOW_QUARTER -> 1.05f;
 				}, "HERO:");
 			}
-			if (heroIntent == HeroIntent.DESCENT_SNELL_SILHOUETTE)
+			prevShotWasUnderKeelSnell = heroIntent == HeroIntent.DESCENT_SNELL_SILHOUETTE;
+			if (prevShotWasUnderKeelSnell)
 				sunlitOrbitAge = 0f;
 			recordSignature("HERO:" + heroIntent.name());
 		} else if (shot.type == ShotType.IDLE_FLY_BY) {
 			flyByIntent = pickBestIntent(FlyByIntent.values(), intent -> switch (intent) {
-			case UNDER_KEEL_OVERHEAD_PASS -> (!canLookUp || depth > 125f) ? -10f : 1.32f;
+			case UNDER_KEEL_OVERHEAD_PASS ->
+				(!canLookUp || depth > 125f) ? -10f : 1.32f - (avoidBackToBackSnell ? 1.65f : 0f);
 			case SEABED_RIDGE_SKIM -> (!surfaceShip && clearance >= 14f && clearance < 52f) ? 1.38f : -5f;
 			case CLOSE_BEAM_GRAZE -> 1.05f;
 			}, "FLYBY:");
-			if (flyByIntent == FlyByIntent.UNDER_KEEL_OVERHEAD_PASS)
+			prevShotWasUnderKeelSnell = flyByIntent == FlyByIntent.UNDER_KEEL_OVERHEAD_PASS;
+			if (prevShotWasUnderKeelSnell)
 				sunlitOrbitAge = 0f;
 			recordSignature("FLYBY:" + flyByIntent.name());
 		}
@@ -2396,11 +2475,27 @@ final class CinematicDirector {
 				|| (type == ShotType.IDLE_FLY_BY && flyByIntent == FlyByIntent.UNDER_KEEL_OVERHEAD_PASS);
 	}
 
-	private float pickOrbitSide(ShotType type, int subjectId) {
+	private float pickOrbitSide(ShotType type, int subjectId, boolean keepOutgoingSide) {
 		boolean randomChoice = rng.nextBoolean();
 		Node node = findEntityNode(subjectId);
 		if (node == null)
 			return randomChoice ? 1f : -1f;
+		Vector3f pos = node.getLocalTranslation();
+		Vector3f right = node.getLocalRotation().mult(Vector3f.UNIT_X).setY(0f);
+		if (right.lengthSquared() < 1e-4f)
+			right.set(1f, 0f, 0f);
+		else
+			right.normalizeLocal();
+		if (keepOutgoingSide) {
+			float lateral = right.dot(lastCamPos.subtract(pos));
+			if (Math.abs(lateral) > 1.5f) {
+				float outgoingSign = Math.signum(lateral);
+				if (terrain == null || pos.y >= terrain.elevationAt(pos.x + right.x * outgoingSign * 48f,
+						-(pos.z + right.z * outgoingSign * 48f)) + 14f) {
+					return outgoingSign;
+				}
+			}
+		}
 		Vector3f stageNormal = battleStageNormalXZ();
 		boolean useSun = hasSunDirection && node.getLocalTranslation().y >= -255f;
 		Vector3f towardSunXZ = useSun ? new Vector3f(-sunDirection.x, 0f, -sunDirection.z) : null;
@@ -2411,13 +2506,7 @@ final class CinematicDirector {
 		if (towardSunXZ == null && stageNormal == null)
 			return randomChoice ? 1f : -1f;
 
-		Vector3f pos = node.getLocalTranslation();
-		Vector3f right = node.getLocalRotation().mult(Vector3f.UNIT_X).setY(0f);
 		Vector3f forward = node.getLocalRotation().mult(new Vector3f(0f, -1f, 0f)).setY(0f);
-		if (right.lengthSquared() < 1e-4f)
-			right.set(1f, 0f, 0f);
-		else
-			right.normalizeLocal();
 		if (forward.lengthSquared() < 1e-4f)
 			forward.set(0f, 0f, -1f);
 		else

@@ -59,6 +59,13 @@ class WreckEmissionsTest {
 		root.attachChild(sub0);
 		root.updateGeometricState();
 
+		// During the initial 0.25 s warhead flash, breaches stay clean before progressive ruptures begin.
+		wrecks.update(0, sub0, 0.05f, false);
+		var belch = (com.jme3.effect.ParticleEmitter) root.getChild("wreckBelch");
+		assertNotNull(belch);
+		assertEquals(0, belch.getNumVisibleParticles(),
+				"Forward hull breaches should not erupt on frame 1 of the killing torpedo flash");
+
 		// Advance long enough for the surface oil slick (20 m * 0.08 s/m = 1.6 s) and all wreck bubble emitters to spawn
 		for (int i = 0; i < 60; i++) {
 			wrecks.update(0, sub0, 0.05f, false);

@@ -807,7 +807,7 @@ public final class ShowreelPlan {
 			for (var h : index.events(Kind.HIT))
 				if (h.subject() == sub && h.tick() <= tick)
 					hp -= (int) h.value();
-			return Math.max(0, hp / 10);
+			return hp <= 0 ? 0 : Math.max(1, Math.round(hp / 10f));
 		}
 
 		String introCaption(int sub) {

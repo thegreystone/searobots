@@ -512,6 +512,13 @@ public final class ExplosionEffects {
 			return surfaces ? Math.max(LIFETIME, heaveAt + SURGE_DELAY + 9f) : LIFETIME;
 		}
 
+		/**
+		 * Strength of a non-breaching deep blast's sea-surface boil, fading smoothly with depth.
+		 */
+		float deepBoil() {
+			return breaks ? 1f : FastMath.exp(-(depth - SURFACE_DEPTH * strength) / (55f * strength));
+		}
+
 		@Override
 		public float age() {
 			return age;
@@ -1345,10 +1352,14 @@ public final class ExplosionEffects {
 					boolean showFoam = f >= 0f && f < 1f && ringVis > 0.004f;
 					show(foam, showFoam);
 					if (showFoam) {
+						float boil = deepBoil();
 						foam.setLocalTranslation(pos.x, camAbove ? 0.22f : -0.25f, pos.z);
-						foam.setLocalScale(s * (44f + 124f * easeOut(f)));
+						float foamSize = breaks ? s * (44f + 124f * easeOut(f))
+								: s * (28f + 78f * easeOut(f)) * (0.45f + 0.55f * boil);
+						foam.setLocalScale(foamSize);
+						float foamAlpha = (breaks ? 0.85f : 0.52f * boil) * (1f - f) * ringVis;
 						((Geometry) foam.getChild(0)).getMaterial().setColor("Color",
-								new ColorRGBA(0.96f, 0.99f, 1f, 0.85f * (1f - f) * ringVis));
+								new ColorRGBA(0.96f, 0.99f, 1f, foamAlpha));
 					}
 				}
 			}
@@ -1382,7 +1393,34 @@ public final class ExplosionEffects {
 		 */
 		private void startPlume() {
 			float s = strength;
-			spray = emitter("blastSpray", null, (int) ((breaks ? 270 : 95) * s), 8, 1, false, EFFECTS);
+			if (!breaks) {
+				// Deep blasts arrive at the surface as a flat, simmering white-water foam patch rather
+				// than launching airborne geyser spikes or tall mist clouds above the waves.
+				float boil = deepBoil();
+				if (boil > 0.12f) {
+					spray = emitter("blastSpray", null, Math.max(6, (int) (28 * s * boil)), 8, 1, false, EFFECTS);
+					spray.getMaterial().setTexture("Texture", EffectTextures.puffs());
+					spray.setSelectRandomImage(true);
+					spray.setRandomAngle(true);
+					spray.setRotateSpeed(0.25f);
+					spray.setShape(new EmitterBoxShape(new Vector3f(-12f * s, 0f, -12f * s),
+							new Vector3f(12f * s, 0.6f, 12f * s)));
+					spray.setLocalTranslation(pos.x, 0.2f, pos.z);
+					surfaceColours(spray, new ColorRGBA(0.94f, 0.98f, 1.0f, 0.26f * boil),
+							new ColorRGBA(0.80f, 0.86f, 0.92f, 0f));
+					spray.setStartSize(1.8f * s);
+					spray.setEndSize(4.6f * s);
+					spray.setLowLife(2.0f);
+					spray.setHighLife(3.6f);
+					spray.setGravity(0, 4.5f, 0);
+					spray.getParticleInfluencer().setVelocityVariation(0.25f);
+					spray.getParticleInfluencer().setInitialVelocity(new Vector3f(0, 1.35f * s * boil, 0));
+					spray.emitAllParticles();
+				}
+				foam = flatRing("blastFoam", 0.22f, EffectTextures.foamRing(), false);
+				return;
+			}
+			spray = emitter("blastSpray", null, (int) (270 * s), 8, 1, false, EFFECTS);
 			spray.getMaterial().setTexture("Texture", EffectTextures.puffs());
 			spray.setSelectRandomImage(true);
 			spray.setRandomAngle(true);

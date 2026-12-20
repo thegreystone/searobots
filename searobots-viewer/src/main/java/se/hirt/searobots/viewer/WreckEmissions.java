@@ -135,9 +135,11 @@ final class WreckEmissions {
 	}
 
 	private final class Wreck {
+		private static final float BREACH_ONSET_SECONDS = 0.38f, BREACH_STEP_SECONDS = 0.24f;
 		final Node sub;
 		final List<Spatial> parts = new ArrayList<>();
 		final ParticleEmitter oil, fine, belch, swarm, oily;
+		final boolean[] breachRuptured = new boolean[BREACHES.length];
 		Node slick;
 		float age, oilDue, fineDue, nextBelch, slickAt = -1;
 		int nextBreach;
@@ -196,14 +198,9 @@ final class WreckEmissions {
 			oily.getParticleInfluencer().setInitialVelocity(new Vector3f(0, 4f, 0));
 			oily.getParticleInfluencer().setVelocityVariation(0.5f);
 
-			// The hull giving way: a big belch from every breach at once
-			for (int i = 0; i < BREACHES.length; i++) {
-				emitAt(belch, breach(i), 5, 5f, 2f);
-				emitAt(swarm, breach(i), 20, 4.5f, 1.8f);
-				emitAt(oily, breach(i), 3, 4f, 1.2f);
-				emitAt(oil, breach(i), 6, 1.5f, 0f);
-			}
-			nextBelch = 0.5f;
+			// Progressive compartment ruptures follow shortly after impact (see update), so the initial
+			// slow-motion warhead flash is not upstaged by simultaneous puffs along the intact bow.
+			nextBelch = BREACH_ONSET_SECONDS + BREACH_STEP_SECONDS * BREACHES.length + 0.35f;
 		}
 
 		/** Fades everything by how much of the wreck the camera can see through the water. */
@@ -225,16 +222,32 @@ final class WreckEmissions {
 			age += tpf;
 			float k = LINGER + (1f - LINGER) * FastMath.exp(-age / DECAY);
 
-			// Steady seeping, round the breaches in turn
-			oilDue += OIL_RATE * k * tpf;
-			fineDue += FINE_RATE * k * tpf;
-			while (oilDue >= 1f) {
-				oilDue -= 1f;
-				emitAt(oil, breach(nextBreach++), 1, 1.5f, 0f);
+			int rupturedCount = 0;
+			for (int i = 0; i < BREACHES.length; i++) {
+				if (!breachRuptured[i] && age >= BREACH_ONSET_SECONDS + BREACH_STEP_SECONDS * i) {
+					breachRuptured[i] = true;
+					Vector3f at = breach(i);
+					emitAt(belch, at, 5, 5f, 2f);
+					emitAt(swarm, at, 20, 4.5f, 1.8f);
+					emitAt(oily, at, 3, 4f, 1.2f);
+					emitAt(oil, at, 6, 1.5f, 0f);
+				}
+				if (breachRuptured[i])
+					rupturedCount++;
 			}
-			while (fineDue >= 1f) {
-				fineDue -= 1f;
-				emitAt(fine, breach(random.nextInt(BREACHES.length)), 1, 3f, 1.5f);
+
+			// Steady seeping once compartments begin giving way, round the active breaches in turn
+			if (rupturedCount > 0) {
+				oilDue += OIL_RATE * k * tpf;
+				fineDue += FINE_RATE * k * tpf;
+				while (oilDue >= 1f) {
+					oilDue -= 1f;
+					emitAt(oil, breach(nextBreach++ % rupturedCount), 1, 1.5f, 0f);
+				}
+				while (fineDue >= 1f) {
+					fineDue -= 1f;
+					emitAt(fine, breach(random.nextInt(rupturedCount)), 1, 3f, 1.5f);
+				}
 			}
 
 			// Now and then a compartment gives up its air: a belch of big bubbles in a swarm of small ones, with oily ones

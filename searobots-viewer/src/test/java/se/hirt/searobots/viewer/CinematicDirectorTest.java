@@ -782,6 +782,110 @@ class CinematicDirectorTest {
 		assertTrue(scene.position.distance(settled) < 0.01f, "The camera should be at rest once the blend is over");
 	}
 
+	@Test
+	void targetLockToLaunchSmoothPanArcsClearOfHullAndSail() throws Exception {
+		Scene scene = new Scene(1920, 960);
+		scene.director.setSunDirection(new Vector3f(0.62f, -0.74f, 0.25f).normalizeLocal());
+		scene.director.setScripted(true);
+		scene.director.reseed(0x49bbecad0a6a3d1L);
+		Node hunter = scene.subNodes.get(1);
+		Node prey = scene.subNodes.get(2);
+		hunter.setLocalTranslation(-2512f, -134f, 1085f);
+		hunter.setLocalRotation(node(hunter.getLocalTranslation(), 0.25f).getLocalRotation());
+		prey.setLocalTranslation(-2723f, -137f, -814f);
+		scene.sub1Heading = 0.25f;
+
+		float dt = 1f / 60f;
+		scene.director.cue(CinematicDirector.ShotType.IDLE_HERO, 1, 2, 2.4f, CinematicDirector.TransitionType.HARD_CUT,
+				null, null);
+		for (int f = 0; f < (int) (2.4f * 60); f++)
+			scene.step(dt);
+
+		int weaponId = scene.nextTorpedoId;
+		scene.launch(hunter.getLocalTranslation().add(0f, 0f, -34f), 0);
+		scene.director.cue(CinematicDirector.ShotType.TORPEDO_LAUNCH, 1, weaponId, 5.2f,
+				CinematicDirector.TransitionType.SMOOTH_PAN, null, null);
+
+		float minAbeamClearance = Float.MAX_VALUE;
+		for (int f = 0; f < (int) (1.8f * 60); f++) {
+			scene.step(dt);
+			Vector3f local = hunter.getLocalRotation().inverse()
+					.mult(scene.position.subtract(hunter.getLocalTranslation()));
+			if (Math.abs(local.y) <= 20f) {
+				minAbeamClearance = Math.min(minAbeamClearance, Math.abs(local.x));
+			}
+		}
+		assertTrue(minAbeamClearance >= 24f,
+				"Smooth pan from target-lock astern to bow launch must arc laterally clear of the hull and sail, got minAbeamClearance="
+						+ minAbeamClearance);
+	}
+
+	@Test
+	void consecutiveScriptedIntrosDoNotRepeatUnderKeelSnellSilhouette() throws Exception {
+		Scene scene = new Scene(1920, 960);
+		scene.director.setSunDirection(new Vector3f(-0.65f, -0.72f, 0.22f).normalizeLocal());
+		scene.director.setScripted(true);
+		scene.director.reseed(0x49bbecad0a6a3d1L);
+		scene.subNodes.get(1).setLocalTranslation(-2780f, -78f, 2333f);
+		scene.subNodes.get(2).setLocalTranslation(-4597f, -89f, -2387f);
+
+		scene.director.cue(CinematicDirector.ShotType.AERIAL, 1, -1, 8.5f, CinematicDirector.TransitionType.HARD_CUT,
+				new Vector3f(-2780f, 0f, 2333f), new Vector3f(-3100f, 443f, -6450f));
+		scene.step(1f / 60f);
+		scene.director.cue(CinematicDirector.ShotType.IDLE_HERO, 1, -1, 5.0f,
+				CinematicDirector.TransitionType.SLOW_DESCENT, null, null);
+		assertEquals(CinematicDirector.HeroIntent.DESCENT_SNELL_SILHOUETTE, scene.director.currentHeroIntent());
+
+		// Immediately introducing the second submarine via IDLE_ORBIT should contrast with a dorsal/beam pass
+		// rather than repeating a second backlit under-keel Snell's-window silhouette back-to-back.
+		scene.director.cue(CinematicDirector.ShotType.IDLE_ORBIT, 2, -1, 5.4f,
+				CinematicDirector.TransitionType.HARD_CUT, null, null);
+		assertNotEquals(CinematicDirector.OrbitIntent.UNDER_KEEL_SUN_ORBIT, scene.director.currentOrbitIntent());
+
+		// After a tactical overview beat separates the scenes, a dedicated mid-hunt sunlit orbit is eligible again.
+		scene.director.cue(CinematicDirector.ShotType.CONTEXT_WIDE, 1, -1, 3.0f,
+				CinematicDirector.TransitionType.HARD_CUT, null, null);
+		scene.director.cue(CinematicDirector.ShotType.IDLE_ORBIT, 2, -1, 5.8f,
+				CinematicDirector.TransitionType.HARD_CUT, null, null);
+		assertEquals(CinematicDirector.OrbitIntent.UNDER_KEEL_SUN_ORBIT, scene.director.currentOrbitIntent());
+	}
+
+	@Test
+	void sternKillDetonationAndSinkingStayCloserToVictimThanBlastBubbleCloud() throws Exception {
+		Scene scene = new Scene(1920, 960);
+		scene.director.setSunDirection(new Vector3f(0.55f, -0.78f, 0.30f).normalizeLocal());
+		scene.director.setScripted(true);
+		scene.director.reseed(0x49bbecad0a6a3d1L);
+		Node victim = scene.subNodes.get(2);
+		Vector3f victimPos = new Vector3f(0f, -172f, 0f);
+		victim.setLocalTranslation(victimPos);
+		victim.setLocalRotation(node(victimPos, FastMath.HALF_PI).getLocalRotation()); // heading +X (East)
+		scene.sub2Heading = FastMath.HALF_PI;
+		Vector3f sternBlast = new Vector3f(-35f, -172f, 0f);
+
+		// Establish an outgoing broadside camera on the +Z side before the fatal stern detonation.
+		scene.director.cue(CinematicDirector.ShotType.IDLE_ORBIT, 2, -1, 3.0f,
+				CinematicDirector.TransitionType.HARD_CUT, null, null);
+		for (int f = 0; f < 60; f++)
+			scene.step(1f / 60f);
+
+		scene.director.cue(CinematicDirector.ShotType.DETONATION, 2001, 2, 3.2f,
+				CinematicDirector.TransitionType.HARD_CUT, sternBlast, null);
+		for (int f = 0; f < (int) (3.2f * 60); f++)
+			scene.step(1f / 60f);
+		assertTrue(scene.position.distance(victimPos) < scene.position.distance(sternBlast),
+				"End of stern detonation must orbit onto the hull side rather than behind the stern bubble cloud");
+
+		scene.secondSubHp = 0;
+		scene.director.cue(CinematicDirector.ShotType.SUB_DEATH, 2, -1, 5.0f,
+				CinematicDirector.TransitionType.SMOOTH_PAN, null, null);
+		for (int f = 0; f < (int) (5.0f * 60); f++) {
+			scene.step(1f / 60f);
+			assertTrue(scene.position.distance(victimPos) + 6f < scene.position.distance(sternBlast),
+					"Sinking shot camera crossed behind the stern detonation bubble cloud at frame " + f);
+		}
+	}
+
 	private static float horizontalHullScreenDirection(Camera camera, Node subNode) {
 		Vector3f bow = subNode.getLocalRotation().mult(new Vector3f(0f, -33f, 0f))
 				.addLocal(subNode.getLocalTranslation());
