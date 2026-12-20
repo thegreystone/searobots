@@ -74,10 +74,10 @@ as long as the controllers have not changed. When they do, the next scouting run
 whatever is most watchable now.
 
 Notable curated seeds:
-- `574e4f1ec676d60a`: the README film (`--ships claude:codex`), and the original wide, nearly
-  symmetrical `9.47 km²` big-island seed (`--ships gemini:claude`).
-- `49bbecad0a6a3d1`: the league homepage showreel (`--ships gemini:claude`), featuring a two-hit
-  exchange and dramatic terminal torpedo ingress.
+- `49bbecad0a6a3d1`: the README and league homepage showreel (`--ships gemini:claude`), featuring a
+  two-hit exchange and dramatic terminal torpedo ingress.
+- `574e4f1ec676d60a`: the earlier README film (`--ships claude:codex`), and the original wide,
+  nearly symmetrical `9.47 km²` big-island seed (`--ships gemini:claude`).
 
 To update the README, post the new video as a comment on
 [issue #1](https://github.com/thegreystone/searobots/issues/1), which keeps every README film

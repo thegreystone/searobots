@@ -1,7 +1,8 @@
 # Viewer rendering
 
 Island scenery, rendering settings, and tools for inspecting and regenerating visual assets.
-See the [README](../README.md#running-the-viewer) for building and running the main viewer.
+See the [README](../README.md#running-the-viewer) and [Viewer Guide](viewer-guide.md) for
+launching and controlling the main viewer.
 Run the commands below from the repository root after building the project.
 
 ## Rendering settings
