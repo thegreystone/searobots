@@ -175,9 +175,26 @@ final class SimulationManager {
 	 *         is corrupt
 	 */
 	ReplayStart startReplay(Path srl) {
+		return startReplay(() -> new ReplayReader(srl), srl.toString());
+	}
+
+	/**
+	 * Streams and plays a single {@code .srl} entry directly out of a {@code .zip} archive without
+	 * extracting temporary files to disk.
+	 */
+	ReplayStart startReplayFromZip(Path zipPath, String entryName) {
+		return startReplay(() -> ReplayReader.fromZipEntry(zipPath, entryName), zipPath + "!" + entryName);
+	}
+
+	@FunctionalInterface
+	private interface ReaderFactory {
+		ReplayReader open() throws IOException;
+	}
+
+	private ReplayStart startReplay(ReaderFactory factory, String description) {
 		stop();
 		try {
-			var reader = new ReplayReader(srl);
+			var reader = factory.open();
 			ReplayHeader header = reader.header();
 			var world = new WorldGenerator().generate(header.toMatchConfig());
 
@@ -189,12 +206,12 @@ final class SimulationManager {
 			player.setPaused(true); // register viewers before frames flow
 
 			currentThread = Thread.ofPlatform().daemon().name("replay-player").start(player::run);
-			System.out.printf("Replaying %s: seed=%s, %d frames%n", srl, Long.toHexString(header.seed()),
+			System.out.printf("Replaying %s: seed=%s, %d frames%n", description, Long.toHexString(header.seed()),
 					frames.size());
 			return new ReplayStart(header, world);
 		} catch (IOException | RuntimeException e) {
 			// RuntimeException covers parse failures from truncated or corrupt files.
-			System.err.println("Failed to load replay " + srl + ": " + e);
+			System.err.println("Failed to load replay " + description + ": " + e);
 			return null;
 		}
 	}

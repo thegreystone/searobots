@@ -403,8 +403,21 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 				launch.speedMultiplier());
 
 		String replayPath = launch.replayPath();
+		ReplayArchive startupArchive = null;
+		ReplayArchive.MatchEntry startupArchiveEntry = null;
 		long seed;
-		if (replayPath != null) {
+		if (replayPath != null && isZipArchivePath(replayPath)) {
+			try {
+				startupArchive = ReplayArchive.inspect(java.nio.file.Path.of(replayPath));
+				seed = startupArchive.entries().get(0).seed();
+				if (startupArchive.entries().size() == 1) {
+					startupArchiveEntry = startupArchive.entries().get(0);
+				}
+			} catch (java.io.IOException | RuntimeException e) {
+				System.err.println("Cannot read replay archive " + replayPath + ": " + e);
+				return;
+			}
+		} else if (replayPath != null) {
 			try {
 				seed = new se.hirt.searobots.engine.replay.ReplayReader(java.nio.file.Path.of(replayPath)).header()
 						.seed();
@@ -418,13 +431,34 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 
 		var app = new SubmarineScene3D();
 		app.standalone = true;
-		app.replayPath = replayPath;
+		if (startupArchive != null) {
+			app.activeReplayArchive = startupArchive;
+			if (startupArchiveEntry != null) {
+				app.initialArchiveEntry = startupArchiveEntry;
+				app.activeArchiveEntryName = startupArchiveEntry.entryName();
+				app.replayPath = startupArchive.zipPath().toString();
+				app.replayDisplayLabel = formatArchiveReplayLabel(startupArchive, startupArchiveEntry);
+			} else {
+				app.openArchivePickerOnStartup = true;
+			}
+		} else {
+			app.replayPath = replayPath;
+		}
 
 		var settings = new AppSettings(true);
 		settings.setWidth(1920);
 		settings.setHeight(1080);
-		settings.setTitle(replayPath != null ? "SeaRobots [replay: " + new java.io.File(replayPath).getName() + "]"
-				: "SeaRobots [seed: " + Long.toHexString(seed) + "]");
+		String initialTitle;
+		if (startupArchive != null && startupArchiveEntry == null) {
+			initialTitle = "SeaRobots [archive: " + new java.io.File(replayPath).getName() + "]";
+		} else if (app.replayDisplayLabel != null) {
+			initialTitle = "SeaRobots [replay: " + app.replayDisplayLabel + "]";
+		} else if (replayPath != null) {
+			initialTitle = "SeaRobots [replay: " + new java.io.File(replayPath).getName() + "]";
+		} else {
+			initialTitle = "SeaRobots [seed: " + Long.toHexString(seed) + "]";
+		}
+		settings.setTitle(initialTitle);
 		settings.setFrameRate(TRACK_FPS ? -1 : 60);
 		settings.setVSync(!TRACK_FPS);
 		settings.setSamples(4);
@@ -516,7 +550,7 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 				}
 			}
 			default -> {
-				if (arg.toLowerCase(java.util.Locale.ROOT).endsWith(".srl")) {
+				if (isReplayFilePath(arg) || isZipArchivePath(arg)) {
 					replayPath = arg;
 				} else if (!arg.startsWith("--") && seed == null) {
 					seed = SimConfigState.parseSeed(arg);
@@ -525,6 +559,19 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			}
 		}
 		return new LaunchOptions(replayPath, seed, ships, ship1, ship2, extraCp, speed);
+	}
+
+	static boolean isReplayFilePath(String path) {
+		return path != null && path.trim().toLowerCase(java.util.Locale.ROOT).endsWith(".srl");
+	}
+
+	static boolean isZipArchivePath(String path) {
+		return path != null && path.trim().toLowerCase(java.util.Locale.ROOT).endsWith(".zip");
+	}
+
+	private static String formatArchiveReplayLabel(ReplayArchive archive, ReplayArchive.MatchEntry entry) {
+		var zipName = archive.zipPath().getFileName();
+		return (zipName != null ? zipName.toString() : archive.zipPath().toString()) + " / " + entry.fileName();
 	}
 
 	/**
@@ -569,7 +616,12 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 	// Standalone mode state (null/false when embedded in Swing)
 	private boolean standalone;
 	volatile boolean dialogOpen; // suppresses game key mappings when a text-input dialog is open
-	private volatile String replayPath; // last .srl loaded; the replay UI shows only while isReplayActive()
+	private volatile String replayPath; // last .srl (or .zip) loaded; the replay UI shows only while isReplayActive()
+	private volatile String replayDisplayLabel; // optional "archive.zip / match.srl" label override
+	private ReplayArchive activeReplayArchive;
+	private String activeArchiveEntryName;
+	private ReplayArchive.MatchEntry initialArchiveEntry;
+	private boolean openArchivePickerOnStartup;
 	private long standaloneSeed;
 	private Integer initialSpeedMultiplier;
 	private se.hirt.searobots.engine.WorldGenerator standaloneGenerator;
@@ -611,7 +663,15 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		setupSteps.add(new SetupStep(.28f, "Preparing viewer controls...", this::setupHud, false));
 		if (standalone) {
 			setupSteps.add(new SetupStep(.32f, "Generating ocean and islands...", () -> {
-				if (replayPath != null) {
+				if (activeReplayArchive != null && initialArchiveEntry != null) {
+					standaloneSimManager = new SimulationManager();
+					var replay = standaloneSimManager.startReplayFromZip(activeReplayArchive.zipPath(),
+							initialArchiveEntry.entryName());
+					if (replay == null)
+						throw new IllegalStateException("Cannot load replay " + activeReplayArchive.zipPath() + "!"
+								+ initialArchiveEntry.entryName());
+					standaloneWorld = replay.world();
+				} else if (replayPath != null) {
 					standaloneSimManager = new SimulationManager();
 					var replay = standaloneSimManager.startReplay(java.nio.file.Path.of(replayPath));
 					if (replay == null)
@@ -1181,7 +1241,7 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			if (replayPath != null) {
 				// The replay was prepared by the setup worker and remains paused until terrain is ready.
 				resumeAfterLoading = true;
-			} else {
+			} else if (!openArchivePickerOnStartup) {
 				var controllers = SimConfigState.currentControllers();
 				var vehicleConfigs = SimConfigState.currentVehicleConfigs();
 				var colors = SimConfigState.currentColors();
@@ -1226,6 +1286,14 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			stateManager.attach(waterState);
 			waterState.setEnabled(false);
 
+			var replayPickerState = new ReplayPickerState(this::loadReplayFromArchive);
+			replayPickerState.scene = this;
+			if (activeReplayArchive != null) {
+				replayPickerState.setArchive(activeReplayArchive, activeArchiveEntryName);
+			}
+			stateManager.attach(replayPickerState);
+			replayPickerState.setEnabled(false);
+
 			var palette = new CommandPaletteState();
 			palette.simManager = standaloneSimManager;
 			palette.overlays = overlayConfig;
@@ -1246,10 +1314,23 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 				System.out.println("Seed copied to clipboard: " + hex);
 			};
 			palette.onLoadReplay = this::loadLatestReplay;
+			palette.archiveActionLabel = () -> {
+				if (activeReplayArchive == null || activeReplayArchive.entries().size() <= 1)
+					return null;
+				var zipName = activeReplayArchive.zipPath().getFileName();
+				String name = zipName != null ? zipName.toString() : activeReplayArchive.zipPath().toString();
+				return "Select match from " + name + " (" + activeReplayArchive.entries().size() + ")...";
+			};
+			palette.onPickArchiveMatch = this::showActiveReplayPicker;
 			stateManager.attach(palette);
 			palette.setEnabled(false);
 
 			setupStandaloneInput();
+
+			if (openArchivePickerOnStartup && activeReplayArchive != null) {
+				openArchivePickerOnStartup = false;
+				showActiveReplayPicker();
+			}
 
 		}
 	}
@@ -1428,12 +1509,17 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			}
 		}, "MapZoomIn", "MapZoomOut");
 
-		// Escape: toggle command palette (remove JME's default exit-on-escape first)
+		// Escape: close active modal picker first, or toggle command palette
 		inputManager.deleteMapping("SIMPLEAPP_Exit");
 		inputManager.addMapping("CommandPalette", new KeyTrigger(KeyInput.KEY_ESCAPE));
 		inputManager.addListener((ActionListener) (name, isPressed, tpf) -> {
 			if (!isPressed)
 				return;
+			var picker = stateManager.getState(ReplayPickerState.class);
+			if (picker != null && picker.isEnabled()) {
+				picker.setEnabled(false);
+				return;
+			}
 			var palette = stateManager.getState(CommandPaletteState.class);
 			if (palette != null)
 				palette.setEnabled(!palette.isEnabled());
@@ -1469,7 +1555,8 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 
 	/**
 	 * Installs (or re-installs after fullscreen window restart) a GLFW file-drop handler so users
-	 * can drag {@code .srl} combat logs directly onto the viewer window.
+	 * can drag {@code .srl} combat logs or {@code .zip} replay archives directly onto the viewer
+	 * window.
 	 */
 	private void ensureDropCallback() {
 		if (!standalone)
@@ -1483,7 +1570,14 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		dropCallback = org.lwjgl.glfw.GLFW.glfwSetDropCallback(win, (window, count, names) -> {
 			for (int i = 0; i < count; i++) {
 				String dropped = org.lwjgl.glfw.GLFWDropCallback.getName(names, i);
-				if (dropped != null && dropped.toLowerCase(java.util.Locale.ROOT).endsWith(".srl")) {
+				if (isZipArchivePath(dropped)) {
+					enqueue(() -> {
+						openReplayArchive(java.nio.file.Path.of(dropped));
+						return null;
+					});
+					return;
+				}
+				if (isReplayFilePath(dropped)) {
 					enqueue(() -> {
 						loadReplay(java.nio.file.Path.of(dropped));
 						return null;
@@ -1592,6 +1686,7 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 					standaloneSimManager.start(world, controllers, vehicleConfigs, null, colors);
 				enqueue(() -> {
 					replayPath = null;
+					replayDisplayLabel = null;
 					standaloneWorld = world;
 					setWorld(world);
 					competitionScoreText.setText("");
@@ -1640,8 +1735,13 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 	 * and playback begins only once they have it.
 	 */
 	private void loadReplay(java.nio.file.Path srl) {
+		if (isZipArchivePath(srl.toString())) {
+			openReplayArchive(srl);
+			return;
+		}
 		if (isLoading())
 			return;
+		closeModalDialogs();
 		sourceLoading = true;
 		worldInstalled = false;
 		loadingFinishedFrame = -1;
@@ -1656,7 +1756,9 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 				if (start == null)
 					throw new IllegalStateException("Cannot load replay " + srl);
 				enqueue(() -> {
+					activeArchiveEntryName = null;
 					replayPath = srl.toString();
+					replayDisplayLabel = null;
 					standaloneSeed = start.header().seed();
 					standaloneWorld = start.world();
 					setWorld(standaloneWorld);
@@ -1665,6 +1767,107 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 					competitionDetailText.setText("");
 					long win = org.lwjgl.glfw.GLFW.glfwGetCurrentContext();
 					org.lwjgl.glfw.GLFW.glfwSetWindowTitle(win, "SeaRobots [replay: " + srl.getFileName() + "]");
+					resumeAfterLoading = true;
+					sourceLoading = false;
+				});
+			} catch (Exception e) {
+				enqueue(() -> failLoading(e));
+			}
+		});
+	}
+
+	/**
+	 * Inspects a dropped {@code .zip} archive containing {@code .srl} combat logs. Single-replay
+	 * archives begin playing immediately; multi-replay series archives open the match picker.
+	 */
+	private void openReplayArchive(java.nio.file.Path zipPath) {
+		if (isLoading())
+			return;
+		ReplayArchive archive;
+		try {
+			archive = ReplayArchive.inspect(zipPath);
+		} catch (java.io.IOException | RuntimeException e) {
+			System.err.println("Cannot open replay archive " + zipPath + ": " + e.getMessage());
+			return;
+		}
+		boolean sameArchive = activeReplayArchive != null && activeReplayArchive.zipPath().equals(archive.zipPath());
+		activeReplayArchive = archive;
+		if (!sameArchive) {
+			activeArchiveEntryName = null;
+		}
+		if (archive.entries().size() == 1) {
+			loadReplayFromArchive(archive, archive.entries().get(0));
+			return;
+		}
+		showActiveReplayPicker();
+	}
+
+	private void showActiveReplayPicker() {
+		if (activeReplayArchive == null || activeReplayArchive.entries().isEmpty())
+			return;
+		closeModalDialogs();
+		var sim = getActiveSim();
+		if (sim != null) {
+			sim.setPaused(true);
+		}
+		var picker = stateManager.getState(ReplayPickerState.class);
+		if (picker != null) {
+			picker.setArchive(activeReplayArchive, activeArchiveEntryName);
+			picker.setEnabled(true);
+		}
+	}
+
+	private void closeModalDialogs() {
+		var palette = stateManager.getState(CommandPaletteState.class);
+		if (palette != null && palette.isEnabled())
+			palette.setEnabled(false);
+		var cfg = stateManager.getState(SimConfigState.class);
+		if (cfg != null && cfg.isEnabled())
+			cfg.setEnabled(false);
+		var ws = stateManager.getState(WaterSettingsState.class);
+		if (ws != null && ws.isEnabled())
+			ws.setEnabled(false);
+		var picker = stateManager.getState(ReplayPickerState.class);
+		if (picker != null && picker.isEnabled())
+			picker.setEnabled(false);
+	}
+
+	private void loadReplayFromArchive(ReplayArchive archive, ReplayArchive.MatchEntry entry) {
+		if (isLoading())
+			return;
+		closeModalDialogs();
+		sourceLoading = true;
+		worldInstalled = false;
+		loadingFinishedFrame = -1;
+		loadingStatus = new LoadingStatus(.04f, "Loading " + entry.fileName() + "...");
+		if (activeCompetition != null) {
+			activeCompetition.stopAll();
+			activeCompetition = null;
+		}
+		loadingWorker.submit(() -> {
+			try {
+				var start = standaloneSimManager.startReplayFromZip(archive.zipPath(), entry.entryName());
+				if (start == null)
+					throw new IllegalStateException(
+							"Cannot load replay " + archive.zipPath() + "!" + entry.entryName());
+				enqueue(() -> {
+					activeReplayArchive = archive;
+					activeArchiveEntryName = entry.entryName();
+					replayPath = archive.zipPath().toString();
+					String label = formatArchiveReplayLabel(archive, entry);
+					replayDisplayLabel = label;
+					var picker = stateManager.getState(ReplayPickerState.class);
+					if (picker != null) {
+						picker.setArchive(archive, activeArchiveEntryName);
+					}
+					standaloneSeed = start.header().seed();
+					standaloneWorld = start.world();
+					setWorld(standaloneWorld);
+					competitionScoreText.setText("");
+					competitionPhaseText.setText("");
+					competitionDetailText.setText("");
+					long win = org.lwjgl.glfw.GLFW.glfwGetCurrentContext();
+					org.lwjgl.glfw.GLFW.glfwSetWindowTitle(win, "SeaRobots [replay: " + label + "]");
 					resumeAfterLoading = true;
 					sourceLoading = false;
 				});
@@ -1802,14 +2005,17 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		if (replayLabel == null)
 			return;
 		String rp = replayPath;
+		String display = replayDisplayLabel;
 		if (rp == null || !isReplayActive()) {
 			replayLabel.setCullHint(Spatial.CullHint.Always);
 			return;
 		}
-		if (!rp.equals(replayLabelPath)) {
-			replayLabelPath = rp;
+		String labelKey = display != null ? rp + "#" + display : rp;
+		if (!labelKey.equals(replayLabelPath)) {
+			replayLabelPath = labelKey;
 			replayFullPath = new java.io.File(rp).getAbsolutePath();
-			replayLabel.setText("REPLAY: " + new java.io.File(rp).getName());
+			String shown = (display != null && !display.isBlank()) ? display : new java.io.File(rp).getName();
+			replayLabel.setText("REPLAY: " + shown);
 		}
 		replayLabel.setCullHint(Spatial.CullHint.Never);
 		replayLabel.setLocalTranslation(12, replayLabel.getHeight() + 10, 0);

@@ -295,6 +295,37 @@ class ReplayRoundTripTest {
 		assertEquals(2, header.submarines().size());
 	}
 
+	@Test
+	void streamsReplayDirectlyFromZipEntryWithoutLeavingOpenHandles(@TempDir
+	Path dir) throws IOException {
+		MatchConfig config = shortMatch(1234L, 1);
+		Path srl = dir.resolve("game-01.srl");
+		try (var writer = new ReplayWriter(config, List.of(Vec3.ZERO, Vec3.ZERO), srl)) {
+			writer.onTick(0, List.of(emptySub(0), emptySub(1)), List.of());
+			writer.onTick(1, List.of(emptySub(0), emptySub(1)), List.of());
+			writer.onMatchEnd();
+		}
+
+		Path zip = dir.resolve("series-replays.zip");
+		try (var zos = new java.util.zip.ZipOutputStream(Files.newOutputStream(zip))) {
+			zos.putNextEntry(new java.util.zip.ZipEntry("series/game-01.srl"));
+			Files.copy(srl, zos);
+			zos.closeEntry();
+		}
+
+		ReplayReader zipReader = ReplayReader.fromZipEntry(zip, "series/game-01.srl");
+		assertEquals(1234L, zipReader.header().seed());
+		List<ReplayFrame> frames = zipReader.readAll();
+		assertEquals(2, frames.size());
+		assertEquals(2, frames.get(0).submarines().size());
+
+		assertThrows(IOException.class, () -> ReplayReader.fromZipEntry(zip, "series/missing.srl"));
+
+		// On Windows, deleting the zip immediately verifies no ZipFile handle was leaked.
+		Files.delete(zip);
+		assertFalse(Files.exists(zip));
+	}
+
 	// --- helpers ---
 
 	private static MatchConfig shortMatch(long seed, int durationTicks) {

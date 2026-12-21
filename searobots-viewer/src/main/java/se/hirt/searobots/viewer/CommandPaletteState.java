@@ -50,6 +50,8 @@ final class CommandPaletteState extends BaseAppState {
 	Runnable onLIsland;
 	Runnable onSeedInput;
 	Runnable onLoadReplay;
+	java.util.function.Supplier<String> archiveActionLabel;
+	Runnable onPickArchiveMatch;
 	Runnable onHelp;
 
 	// Toggle state references
@@ -74,6 +76,10 @@ final class CommandPaletteState extends BaseAppState {
 		addAction(window, "[Ctrl+R] Re-run same seed", onRerun);
 		addAction(window, "[F2] Configure simulation...", onConfigure);
 		addAction(window, "Load latest replay", onLoadReplay);
+		String archiveLabel = archiveActionLabel != null ? archiveActionLabel.get() : null;
+		if (archiveLabel != null && !archiveLabel.isBlank() && onPickArchiveMatch != null) {
+			addAction(window, archiveLabel, onPickArchiveMatch);
+		}
 
 		window.addChild(new Label("")); // spacer
 		window.addChild(new Label("-- Scenarios --"));

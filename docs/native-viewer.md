@@ -21,12 +21,15 @@ of five ways:
 
 1. **Double-click in Explorer**: when installed with the `.srl` file association (enabled by default
    in the Windows installer), double-clicking any `.srl` file opens it directly in SeaRobots Viewer.
-2. **Drag into a running window**: drag any `.srl` file from Explorer/Finder onto an open viewer
-   window to switch immediately to that replay.
-3. **Drag onto executable**: drag a `.srl` file onto `searobots-viewer.exe`.
+2. **Drag into a running window**: drag any `.srl` file or `.zip` replay archive from
+   Explorer/Finder onto an open viewer window to switch immediately to that replay (or pick a game
+   from a multi-match tournament archive).
+3. **Drag onto executable**: drag a `.srl` file or `.zip` replay archive onto
+   `searobots-viewer.exe`.
 4. **Command line**:
    ```bash
    searobots-viewer path/to/match.srl
+   searobots-viewer path/to/final-replays.zip
    ```
 5. **Command palette**: press `Esc` and click **Load latest replay** (reads newest `.srl` from
    `./replays` when present, or `%LOCALAPPDATA%\SeaRobots\replays` / `~/.local/share/searobots/replays`

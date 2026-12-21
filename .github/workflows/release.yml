@@ -73,7 +73,7 @@ jobs:
             "/dSEAROBOTS_VER_MAJOR=$maj" `
             "/dSEAROBOTS_VER_MINOR=$min" `
             "/dSEAROBOTS_VER_PATCH=$pat" `
-            "/dSEAROBOTS_VER_STR=\`"$($env:VERSION)\`"" `
+            "/dSEAROBOTS_VER_RAW=$($env:VERSION)" `
             /fo searobots-viewer/src/windows/searobots-viewer.res `
             searobots-viewer/src/windows/searobots-viewer.rc
 

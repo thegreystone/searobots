@@ -65,8 +65,9 @@ Two monthly leagues run side by side. Follow both live at **[searobots.hirt.se](
   autonomous Claude, Codex, and Gemini harnesses iteratively evolve their own submarine and torpedo
   code through unguided hill-climbing.
 
-Download any `.srl` combat log from **[searobots.hirt.se](https://searobots.hirt.se)** and drop it
-onto the 3D viewer to study how top submarines stalk, evade, and trade salvos tick by tick.
+Download any `.srl` combat log — or an entire series `.zip` archive — from
+**[searobots.hirt.se](https://searobots.hirt.se)** and drop it onto the 3D viewer to pick a match and
+study how top submarines stalk, evade, and trade salvos tick by tick.
 
 ---
 
@@ -89,7 +90,8 @@ java -XX:+UseZGC -Xmx2g -jar searobots-<version>.jar
 
 The viewer opens straight into a live **Gemini vs. Claude** duel framed by the automatic **Director** camera:
 
-- **Drop any `.srl` file** onto the window (or press **Esc** → *Load latest replay*) to watch a recorded battle.
+- **Drop any `.srl` file or `.zip` replay archive** onto the window (or press **Esc** → *Load latest
+  replay*) to watch a recorded battle or pick any game from a tournament series.
 - Press **Space** for a new ocean, or **F2** to configure duels, seeds, surface targets, and up to **12-vessel
   free-for-alls**.
 - Press **V** and **Tab** to switch camera modes or ride an incoming torpedo, **M** for the 2D tactical map, **S** for

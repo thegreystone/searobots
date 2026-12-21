@@ -90,7 +90,7 @@ if ($rcCmd) {
         "/dSEAROBOTS_VER_MAJOR=$verMajor" `
         "/dSEAROBOTS_VER_MINOR=$verMinor" `
         "/dSEAROBOTS_VER_PATCH=$verPatch" `
-        "/dSEAROBOTS_VER_STR=\`"$version\`"" `
+        "/dSEAROBOTS_VER_RAW=$version" `
         /fo 'searobots-viewer\src\windows\searobots-viewer.res' `
         'searobots-viewer\src\windows\searobots-viewer.rc'
     if ($LASTEXITCODE -ne 0) {

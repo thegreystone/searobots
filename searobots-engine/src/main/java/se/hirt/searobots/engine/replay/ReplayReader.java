@@ -37,12 +37,17 @@ import se.hirt.searobots.engine.replay.ReplayCodec.Schema;
 import java.awt.*;
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 import static se.hirt.searobots.engine.replay.ReplayFormat.DELIM;
 import static se.hirt.searobots.engine.replay.ReplayFormat.parseD;
@@ -62,16 +67,79 @@ import static se.hirt.searobots.engine.replay.ReplayFormat.parseD;
  */
 public final class ReplayReader {
 
-	private final Path file;
+	/** Re-openable character stream supplier for a recorded {@code .srl} match. */
+	@FunctionalInterface
+	public interface ReaderSource {
+		BufferedReader open() throws IOException;
+	}
+
+	private final ReaderSource source;
+	private final String sourceDescription;
 	private final ReplayHeader header;
 	private final Map<Integer, ReplayHeader.SubDef> subDefsById = new HashMap<>();
+	private final Map<Integer, Color> subColorsById = new HashMap<>();
 	private final Map<String, Schema> schemas = new HashMap<>();
 
 	public ReplayReader(Path file) throws IOException {
-		this.file = file;
-		this.header = parseHeader();
+		this(() -> Files.newBufferedReader(file), file.toString());
+	}
+
+	public ReplayReader(ReaderSource source, String sourceDescription) throws IOException {
+		this.source = Objects.requireNonNull(source, "source");
+		this.sourceDescription = Objects.requireNonNull(sourceDescription, "sourceDescription");
+		try (BufferedReader r = source.open()) {
+			this.header = parseHeaderFromReader(r, schemas, sourceDescription);
+		}
 		for (var def : header.submarines()) {
 			subDefsById.put(def.id(), def);
+			subColorsById.put(def.id(), new Color(def.colorRgb(), true));
+		}
+	}
+
+	/**
+	 * Creates a {@link ReplayReader} that streams a single {@code .srl} entry directly out of a
+	 * {@code .zip} archive without extracting temporary files to disk.
+	 */
+	public static ReplayReader fromZipEntry(Path zipFile, String entryName) throws IOException {
+		Objects.requireNonNull(zipFile, "zipFile");
+		Objects.requireNonNull(entryName, "entryName");
+		String desc = zipFile + "!" + entryName;
+		return new ReplayReader(() -> openZipEntryReader(zipFile, entryName), desc);
+	}
+
+	/**
+	 * Parses only the header section of an already-opened {@code .srl} reader (stopping at the
+	 * first {@code T} or {@code E} line). Does not close {@code reader}.
+	 */
+	public static ReplayHeader readHeader(BufferedReader reader, String sourceDescription) throws IOException {
+		return parseHeaderFromReader(reader, new HashMap<>(), sourceDescription);
+	}
+
+	private static BufferedReader openZipEntryReader(Path zipFile, String entryName) throws IOException {
+		ZipFile zf = new ZipFile(zipFile.toFile(), StandardCharsets.UTF_8);
+		try {
+			ZipEntry entry = zf.getEntry(entryName);
+			if (entry == null || entry.isDirectory()) {
+				throw new IOException("Replay entry '" + entryName + "' not found in " + zipFile);
+			}
+			var in = zf.getInputStream(entry);
+			return new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8)) {
+				@Override
+				public void close() throws IOException {
+					try {
+						super.close();
+					} finally {
+						zf.close();
+					}
+				}
+			};
+		} catch (Throwable t) {
+			try {
+				zf.close();
+			} catch (IOException suppressed) {
+				t.addSuppressed(suppressed);
+			}
+			throw t;
 		}
 	}
 
@@ -79,65 +147,64 @@ public final class ReplayReader {
 		return header;
 	}
 
-	private ReplayHeader parseHeader() throws IOException {
-		try (BufferedReader r = Files.newBufferedReader(file)) {
-			String magicLine = r.readLine();
-			if (magicLine == null) {
-				throw new IOException("Empty replay file: " + file);
-			}
-			String[] magic = magicLine.split(DELIM, -1);
-			if (magic.length < 2 || !ReplayFormat.MAGIC.equals(magic[0])) {
-				throw new IOException("Not a SeaRobots replay file: " + file);
-			}
-			int version = Integer.parseInt(magic[1]);
-			if (version < ReplayFormat.MIN_READ_VERSION || version > ReplayFormat.VERSION) {
-				throw new IOException("Unsupported replay format version " + version + " (this build reads versions "
-						+ ReplayFormat.MIN_READ_VERSION + ".." + ReplayFormat.VERSION + ")");
-			}
-
-			long seed = 0;
-			int tickRate = 0;
-			long durationTicks = 0;
-			int startingHp = 0;
-			double crushDepth = 0;
-			double ratedDepth = 0;
-			BattleArea area = new BattleArea.Circular(7000.0);
-			List<ReplayHeader.SubDef> subs = new ArrayList<>();
-
-			String lineStr;
-			while ((lineStr = r.readLine()) != null) {
-				String[] f = lineStr.split(DELIM, -1);
-				String tag = f[0];
-				if (ReplayFormat.TAG_HEADER.equals(tag)) {
-					Map<String, String> kv = new HashMap<>();
-					for (int i = 1; i < f.length; i++) {
-						int eq = f[i].indexOf('=');
-						if (eq > 0) {
-							kv.put(f[i].substring(0, eq), f[i].substring(eq + 1));
-						}
-					}
-					seed = Long.parseLong(kv.getOrDefault("seed", "0"));
-					tickRate = Integer.parseInt(kv.getOrDefault("tickRate", "0"));
-					durationTicks = Long.parseLong(kv.getOrDefault("durationTicks", "0"));
-					startingHp = Integer.parseInt(kv.getOrDefault("startingHp", "0"));
-					crushDepth = parseD(kv.getOrDefault("crushDepth", "0"));
-					ratedDepth = parseD(kv.getOrDefault("ratedDepth", "0"));
-					area = parseArena(kv.getOrDefault("arena", "circle:7000"));
-				} else if ("COLS".equals(tag)) {
-					schemas.put(f[1], Schema.fromColsTokens(f));
-				} else if (ReplayFormat.TAG_SUBDEF.equals(tag)) {
-					Schema s = schemaFor(ReplayFormat.TAG_SUBDEF, ReplayCodec.SUBDEF_COLS);
-					subs.add(new ReplayHeader.SubDef(s.i(f, "id", 0), s.s(f, "name"),
-							SubmarineSnapshot.toShortName(s.s(f, "shortName"), s.s(f, "name")),
-							s.i(f, "colorArgb", Color.GRAY.getRGB()), s.d(f, "spawnX", 0), s.d(f, "spawnY", 0),
-							s.d(f, "spawnZ", 0), s.b(f, "surface")));
-				} else if (ReplayFormat.TAG_TICK.equals(tag) || ReplayFormat.TAG_END.equals(tag)) {
-					break; // header section ends at the first frame
-				}
-			}
-			return new ReplayHeader(version, seed, tickRate, durationTicks, startingHp, crushDepth, ratedDepth, area,
-					subs);
+	private static ReplayHeader parseHeaderFromReader(
+		BufferedReader r, Map<String, Schema> schemasOut, String description) throws IOException {
+		String magicLine = r.readLine();
+		if (magicLine == null) {
+			throw new IOException("Empty replay file: " + description);
 		}
+		String[] magic = magicLine.split(DELIM, -1);
+		if (magic.length < 2 || !ReplayFormat.MAGIC.equals(magic[0])) {
+			throw new IOException("Not a SeaRobots replay file: " + description);
+		}
+		int version = Integer.parseInt(magic[1]);
+		if (version < ReplayFormat.MIN_READ_VERSION || version > ReplayFormat.VERSION) {
+			throw new IOException("Unsupported replay format version " + version + " (this build reads versions "
+					+ ReplayFormat.MIN_READ_VERSION + ".." + ReplayFormat.VERSION + ")");
+		}
+
+		long seed = 0;
+		int tickRate = 0;
+		long durationTicks = 0;
+		int startingHp = 0;
+		double crushDepth = 0;
+		double ratedDepth = 0;
+		BattleArea area = new BattleArea.Circular(7000.0);
+		List<ReplayHeader.SubDef> subs = new ArrayList<>();
+
+		String lineStr;
+		while ((lineStr = r.readLine()) != null) {
+			String[] f = lineStr.split(DELIM, -1);
+			String tag = f[0];
+			if (ReplayFormat.TAG_HEADER.equals(tag)) {
+				Map<String, String> kv = new HashMap<>();
+				for (int i = 1; i < f.length; i++) {
+					int eq = f[i].indexOf('=');
+					if (eq > 0) {
+						kv.put(f[i].substring(0, eq), f[i].substring(eq + 1));
+					}
+				}
+				seed = Long.parseLong(kv.getOrDefault("seed", "0"));
+				tickRate = Integer.parseInt(kv.getOrDefault("tickRate", "0"));
+				durationTicks = Long.parseLong(kv.getOrDefault("durationTicks", "0"));
+				startingHp = Integer.parseInt(kv.getOrDefault("startingHp", "0"));
+				crushDepth = parseD(kv.getOrDefault("crushDepth", "0"));
+				ratedDepth = parseD(kv.getOrDefault("ratedDepth", "0"));
+				area = parseArena(kv.getOrDefault("arena", "circle:7000"));
+			} else if ("COLS".equals(tag)) {
+				schemasOut.put(f[1], Schema.fromColsTokens(f));
+			} else if (ReplayFormat.TAG_SUBDEF.equals(tag)) {
+				Schema s = schemasOut.computeIfAbsent(ReplayFormat.TAG_SUBDEF,
+						t -> Schema.canonical(ReplayCodec.SUBDEF_COLS));
+				subs.add(new ReplayHeader.SubDef(s.i(f, "id", 0), s.s(f, "name"),
+						SubmarineSnapshot.toShortName(s.s(f, "shortName"), s.s(f, "name")),
+						s.i(f, "colorArgb", Color.GRAY.getRGB()), s.d(f, "spawnX", 0), s.d(f, "spawnY", 0),
+						s.d(f, "spawnZ", 0), s.b(f, "surface")));
+			} else if (ReplayFormat.TAG_TICK.equals(tag) || ReplayFormat.TAG_END.equals(tag)) {
+				break; // header section ends at the first frame
+			}
+		}
+		return new ReplayHeader(version, seed, tickRate, durationTicks, startingHp, crushDepth, ratedDepth, area, subs);
 	}
 
 	private static BattleArea parseArena(String spec) {
@@ -194,8 +261,9 @@ public final class ReplayReader {
 		Schema firingSchema = schemaFor(ReplayFormat.TAG_FIRING, ReplayCodec.FIRING_COLS);
 		Schema torpedoSchema = schemaFor(ReplayFormat.TAG_TORPEDO, ReplayCodec.TORPEDO_COLS);
 
-		try (BufferedReader r = Files.newBufferedReader(file)) {
+		try (BufferedReader r = source.open()) {
 			Frame frame = new Frame();
+			Map<Integer, String> prevStatusById = new HashMap<>();
 			long ticks = 0;
 			String lineStr;
 			while ((lineStr = r.readLine()) != null) {
@@ -208,7 +276,7 @@ public final class ReplayReader {
 					}
 					frame.start(Long.parseLong(f[1]));
 				}
-				case ReplayFormat.TAG_SUB -> frame.startSub(parseSub(f, subSchema));
+				case ReplayFormat.TAG_SUB -> frame.startSub(parseSub(f, subSchema, prevStatusById));
 				case ReplayFormat.TAG_CONTACT -> frame.addContact(ReplayCodec.decodeContact(f, contactSchema));
 				case ReplayFormat.TAG_WAYPOINT -> frame.addWaypoint(ReplayCodec.decodeWaypoint(f, waypointSchema));
 				case ReplayFormat.TAG_FIRING -> frame.addFiring(ReplayCodec.decodeFiring(f, firingSchema));
@@ -233,13 +301,14 @@ public final class ReplayReader {
 		}
 	}
 
-	private PartialSub parseSub(String[] f, Schema s) {
+	private PartialSub parseSub(String[] f, Schema s, Map<Integer, String> prevStatusById) {
 		var p = new PartialSub();
 		p.id = s.i(f, "id", 0);
 		ReplayHeader.SubDef def = subDefsById.get(p.id);
 		p.name = def != null ? def.name() : "sub" + p.id;
 		p.shortName = def != null ? def.shortName() : SubmarineSnapshot.toShortName(null, p.name);
-		p.color = new Color(def != null ? def.colorRgb() : Color.GRAY.getRGB(), true);
+		p.color = subColorsById.computeIfAbsent(p.id,
+				id -> new Color(def != null ? def.colorRgb() : Color.GRAY.getRGB(), true));
 		p.surfaceLocked = def != null && def.surfaceLocked();
 		p.pose = new Pose(new Vec3(s.d(f, "x", 0), s.d(f, "y", 0), s.d(f, "z", 0)), s.d(f, "heading", 0),
 				s.d(f, "pitch", 0), s.d(f, "roll", 0));
@@ -255,7 +324,14 @@ public final class ReplayReader {
 		p.torpedoesRemaining = s.i(f, "torpedoesRemaining", 0);
 		p.forfeited = s.b(f, "forfeited");
 		p.pingRequested = s.b(f, "pingRequested");
-		p.status = s.s(f, "status");
+		String rawStatus = s.s(f, "status");
+		String prevStatus = prevStatusById.get(p.id);
+		if (rawStatus.equals(prevStatus)) {
+			p.status = prevStatus;
+		} else {
+			p.status = rawStatus;
+			prevStatusById.put(p.id, rawStatus);
+		}
 		return p;
 	}
 
@@ -264,16 +340,16 @@ public final class ReplayReader {
 	private static final class Frame {
 		boolean hasTick;
 		long tick;
-		List<SubmarineSnapshot> subs = new ArrayList<>();
-		List<TorpedoSnapshot> torps = new ArrayList<>();
+		final List<SubmarineSnapshot> subs = new ArrayList<>(4);
+		final List<TorpedoSnapshot> torps = new ArrayList<>(4);
 		PartialSub pending;
 
 		void start(long t) {
 			finishSub();
 			hasTick = true;
 			tick = t;
-			subs = new ArrayList<>();
-			torps = new ArrayList<>();
+			subs.clear();
+			torps.clear();
 			pending = null;
 		}
 
@@ -314,7 +390,7 @@ public final class ReplayReader {
 
 		ReplayFrame build() {
 			finishSub();
-			return new ReplayFrame(tick, subs, torps);
+			return new ReplayFrame(tick, List.copyOf(subs), torps.isEmpty() ? List.of() : List.copyOf(torps));
 		}
 	}
 

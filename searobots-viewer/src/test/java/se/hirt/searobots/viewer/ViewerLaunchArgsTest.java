@@ -105,6 +105,14 @@ class ViewerLaunchArgsTest {
 		var legacyReplay = SubmarineScene3D.parseLaunchArgs(new String[] {"target/replays/match.srl"});
 		assertEquals("target/replays/match.srl", legacyReplay.replayPath());
 
+		var zipArchive = SubmarineScene3D.parseLaunchArgs(new String[] {"final-replays.zip"});
+		assertEquals("final-replays.zip", zipArchive.replayPath());
+		assertNull(zipArchive.seed());
+
+		var namedZipArchive = SubmarineScene3D
+				.parseLaunchArgs(new String[] {"--replay", "downloads/final-replays.ZIP"});
+		assertEquals("downloads/final-replays.ZIP", namedZipArchive.replayPath());
+
 		var legacySeed = SubmarineScene3D.parseLaunchArgs(new String[] {"deadbeef"});
 		assertEquals(0xdeadbeefL, legacySeed.seed());
 		assertNull(legacySeed.replayPath());
