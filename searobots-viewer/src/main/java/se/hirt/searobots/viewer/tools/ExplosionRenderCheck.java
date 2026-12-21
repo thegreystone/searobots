@@ -69,6 +69,7 @@ public final class ExplosionRenderCheck extends SimpleApplication {
 	int next;
 
 	public static void main(String[] args) {
+		System.setProperty("java.awt.headless", "true");
 		outDir = args[0].endsWith("/") ? args[0] : args[0] + "/";
 		close = args.length > 1 && args[1].equals("surface");
 		above = close || args.length > 1 && args[1].equals("above");

@@ -33,6 +33,7 @@ public class TreeTestScene extends SimpleApplication {
 	private final Vector3f orbitCenter = new Vector3f(0, 15, 0);
 
 	public static void main(String[] args) {
+		System.setProperty("java.awt.headless", "true");
 		var app = new TreeTestScene();
 		var settings = new AppSettings(true);
 		settings.setTitle("Tree Test Scene");

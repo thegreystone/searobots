@@ -83,6 +83,7 @@ public final class WakeRenderCheck extends SimpleApplication {
 	}
 
 	public static void main(String[] args) throws Exception {
+		System.setProperty("java.awt.headless", "true");
 		Path directory = Path.of(args.length == 0 ? "target/wake-check" : args[0]).toAbsolutePath();
 		Files.createDirectories(directory);
 		WakeRenderCheck app = new WakeRenderCheck(directory.toString() + "/");

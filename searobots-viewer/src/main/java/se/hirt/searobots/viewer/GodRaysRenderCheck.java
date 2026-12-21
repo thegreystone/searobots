@@ -212,6 +212,7 @@ public final class GodRaysRenderCheck extends SimpleApplication {
 	}
 
 	public static void main(String[] args) throws Exception {
+		System.setProperty("java.awt.headless", "true");
 		if (args.length > 0 && "--benchmark".equals(args[0])) {
 			int width = 1920;
 			int height = 1080;

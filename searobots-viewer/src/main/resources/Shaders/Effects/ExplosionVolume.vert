@@ -39,7 +39,7 @@ float hash3(in vec3 p) {
 
 // Quintic C2-continuous 3D value noise: smooth second derivatives prevent planar lattice creases
 // when computing displaced surface normals.
-float noise3(in vec3 p) {
+float valueNoise3(in vec3 p) {
     vec3 i = floor(p);
     vec3 f = fract(p);
     vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
@@ -65,13 +65,13 @@ float noise3(in vec3 p) {
 
 // Strictly low-frequency 2-octave smooth noise (well below sphere mesh Nyquist) for rounded lobes.
 float smoothSwell(in vec3 p) {
-    float n0 = noise3(p);
+    float n0 = valueNoise3(p);
     vec3 p1 = vec3(
         p.x * 1.45 + p.z * 0.95,
         p.y * 1.62 - p.x * 0.42,
         p.z * 1.42 - p.y * 0.84
     ) + vec3(13.7, 7.3, 19.1);
-    float n1 = noise3(p1);
+    float n1 = valueNoise3(p1);
     float raw = 0.68 * n0 + 0.32 * n1;
     return smoothstep(0.28, 0.72, raw);
 }

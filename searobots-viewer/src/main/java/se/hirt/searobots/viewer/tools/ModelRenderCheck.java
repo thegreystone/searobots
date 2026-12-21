@@ -70,6 +70,7 @@ public final class ModelRenderCheck extends SimpleApplication {
 	};
 
 	public static void main(String[] args) {
+		System.setProperty("java.awt.headless", "true");
 		outDir = args[0].endsWith("/") ? args[0] : args[0] + "/";
 		if (args.length > 1)
 			modelPath = args[1];

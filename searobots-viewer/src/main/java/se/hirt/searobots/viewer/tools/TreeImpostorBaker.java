@@ -87,6 +87,7 @@ public final class TreeImpostorBaker extends SimpleApplication {
 	}
 
 	public static void main(String[] args) throws IOException {
+		System.setProperty("java.awt.headless", "true");
 		Path output = args.length == 0 ? Path.of("searobots-viewer/src/main/resources/Textures/Terrain/impostors")
 				: Path.of(args[0]);
 		Files.createDirectories(output);

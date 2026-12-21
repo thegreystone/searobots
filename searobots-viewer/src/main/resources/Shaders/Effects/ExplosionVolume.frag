@@ -49,7 +49,7 @@ float hash3(in vec3 p) {
     return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453123);
 }
 
-float noise3(in vec3 p) {
+float valueNoise3(in vec3 p) {
     vec3 i = floor(p);
     vec3 f = fract(p);
     vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
@@ -78,7 +78,7 @@ float fbm3(in vec3 p) {
     float amp = 0.55;
     float norm = 0.0;
     for (int o = 0; o < 3; o++) {
-        sum += amp * noise3(p);
+        sum += amp * valueNoise3(p);
         norm += amp;
         p = vec3(
             p.x * 1.65 + p.z * 1.15,

@@ -66,6 +66,7 @@ public final class SonarRenderCheck extends SimpleApplication {
 	}
 
 	public static void main(String[] args) throws Exception {
+		System.setProperty("java.awt.headless", "true");
 		Path output = Path.of(args.length == 0 ? "target/sonar-check" : args[0]).toAbsolutePath();
 		Files.createDirectories(output);
 		var app = new SonarRenderCheck(output.toString() + "/");
