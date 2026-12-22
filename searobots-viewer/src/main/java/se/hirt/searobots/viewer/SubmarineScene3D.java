@@ -239,7 +239,8 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			IslandOrbitState islands, java.awt.image.BufferedImage mapImage) implements AutoCloseable {
 		@Override
 		public void close() {
-			forest.getControl(IslandForestControl.class).close();
+			if (forest != null)
+				forest.getControl(IslandForestControl.class).close();
 		}
 	}
 
@@ -295,6 +296,21 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 	private Geometry crosshairGeom;
 	private Node crosshairNode;
 
+	enum GraphicsQuality {
+		HIGH, LOW;
+
+		static GraphicsQuality parse(String raw) {
+			if (raw == null || raw.isBlank())
+				throw new IllegalArgumentException("Missing value for --graphics (expected 'low' or 'high')");
+			return switch (raw.trim().toLowerCase(java.util.Locale.ROOT)) {
+			case "low" -> LOW;
+			case "high" -> HIGH;
+			default -> throw new IllegalArgumentException(
+					"Unknown --graphics preset '" + raw + "' (expected 'low' or 'high')");
+			};
+		}
+	}
+
 	// Lighting and atmosphere
 	private DirectionalLight sun;
 	private DirectionalLight fill;
@@ -302,6 +318,9 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 	private final EnvironmentCamera environmentCamera = new EnvironmentCamera(128, new Vector3f(0, 100, 0));
 	private Node skyEnvironment;
 	private LightProbe islandProbe;
+	private GraphicsQuality graphicsQuality = GraphicsQuality.HIGH;
+	private volatile boolean treesEnabled = true;
+	private volatile boolean treesLoading;
 	private DirectionalLightShadowFilter islandShadows;
 	private SSAOFilter islandOcclusion;
 	private boolean probeRequested;
@@ -398,7 +417,13 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			return;
 		}
 
-		LaunchOptions launch = parseLaunchArgs(args);
+		LaunchOptions launch;
+		try {
+			launch = parseLaunchArgs(args);
+		} catch (IllegalArgumentException e) {
+			System.err.println(e.getMessage());
+			return;
+		}
 		SimConfigState.applyCliOverrides(launch.ships(), launch.ship1(), launch.ship2(), launch.extraCp(),
 				launch.speedMultiplier());
 
@@ -431,6 +456,10 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 
 		var app = new SubmarineScene3D();
 		app.standalone = true;
+		app.graphicsQuality = launch.graphicsQuality();
+		app.treesEnabled = launch.treesEnabled();
+		if (app.isLowGraphics())
+			app.godRaysEnabled = false;
 		if (startupArchive != null) {
 			app.activeReplayArchive = startupArchive;
 			if (startupArchiveEntry != null) {
@@ -446,8 +475,8 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		}
 
 		var settings = new AppSettings(true);
-		settings.setWidth(1920);
-		settings.setHeight(1080);
+		settings.setWidth(app.isLowGraphics() ? 1280 : 1920);
+		settings.setHeight(app.isLowGraphics() ? 720 : 1080);
 		String initialTitle;
 		if (startupArchive != null && startupArchiveEntry == null) {
 			initialTitle = "SeaRobots [archive: " + new java.io.File(replayPath).getName() + "]";
@@ -461,7 +490,7 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		settings.setTitle(initialTitle);
 		settings.setFrameRate(TRACK_FPS ? -1 : 60);
 		settings.setVSync(!TRACK_FPS);
-		settings.setSamples(4);
+		settings.setSamples(app.isLowGraphics() ? 0 : 4);
 		settings.setGammaCorrection(true);
 		settings.setResizable(true);
 		loadIcons(settings);
@@ -478,7 +507,7 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 	}
 
 	record LaunchOptions(String replayPath, Long seed, String ships, String ship1, String ship2, String extraCp,
-			Integer speedMultiplier) {
+			Integer speedMultiplier, GraphicsQuality graphicsQuality, boolean treesEnabled) {
 	}
 
 	static LaunchOptions parseLaunchArgs(String[] args) {
@@ -489,13 +518,30 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		String ship2 = null;
 		String extraCp = null;
 		Integer speed = null;
+		String graphicsProp = System.getProperty("searobots.graphics");
+		GraphicsQuality graphics = (graphicsProp != null && !graphicsProp.isBlank())
+				? GraphicsQuality.parse(graphicsProp) : GraphicsQuality.HIGH;
+		String treesProp = System.getProperty("searobots.trees");
+		Boolean treesOverride = (treesProp != null && !treesProp.isBlank()) ? Boolean.parseBoolean(treesProp.trim())
+				: null;
 
 		for (int i = 0; i < args.length; i++) {
 			String arg = args[i];
 			if (arg == null || arg.isBlank()) {
 				continue;
 			}
+			if (arg.startsWith("--graphics=")) {
+				graphics = GraphicsQuality.parse(arg.substring("--graphics=".length()));
+				continue;
+			}
 			switch (arg) {
+			case "--graphics" -> {
+				if (i + 1 >= args.length)
+					throw new IllegalArgumentException("Missing value for --graphics (expected 'low' or 'high')");
+				graphics = GraphicsQuality.parse(args[++i]);
+			}
+			case "--trees" -> treesOverride = Boolean.TRUE;
+			case "--no-trees" -> treesOverride = Boolean.FALSE;
 			case "--ships" -> {
 				if (i + 1 < args.length && !args[i + 1].isBlank()) {
 					ships = args[++i];
@@ -558,7 +604,8 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			}
 			}
 		}
-		return new LaunchOptions(replayPath, seed, ships, ship1, ship2, extraCp, speed);
+		boolean treesEnabled = treesOverride != null ? treesOverride : graphics != GraphicsQuality.LOW;
+		return new LaunchOptions(replayPath, seed, ships, ship1, ship2, extraCp, speed, graphics, treesEnabled);
 	}
 
 	static boolean isReplayFilePath(String path) {
@@ -780,8 +827,11 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 				throw new java.util.concurrent.CancellationException();
 			loadingStatus = new LoadingStatus(.40f + .32f * progress, message);
 		});
-		loadingStatus = new LoadingStatus(.76f, "Planting island forests...");
-		Node forest = TreeScatter.prepare(world.terrain(), quad, assetManager, world.config().worldSeed());
+		Node forest = null;
+		if (treesEnabled) {
+			loadingStatus = new LoadingStatus(.76f, "Planting island forests...");
+			forest = TreeScatter.prepare(world.terrain(), quad, assetManager, world.config().worldSeed());
+		}
 		try {
 			loadingStatus = new LoadingStatus(.85f, "Finding island viewpoints...");
 			var islands = new IslandOrbitState();
@@ -792,7 +842,8 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 				throw new java.util.concurrent.CancellationException();
 			return new PreparedTerrain(world, quad, forest, islands, mapImage);
 		} catch (RuntimeException | Error failure) {
-			forest.getControl(IslandForestControl.class).close();
+			if (forest != null)
+				forest.getControl(IslandForestControl.class).close();
 			throw failure;
 		}
 	}
@@ -870,16 +921,18 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		skyEnvironment.updateGeometricState();
 		stateManager.attach(environmentCamera);
 
-		// Keep shadows local even with the 17km world and long tactical-camera far plane.
-		// All four samplers are bound for Apple core-profile driver validation.
-		islandShadows = new DirectionalLightShadowFilter(assetManager, 2048, 4);
-		islandShadows.setLight(sun);
-		islandShadows.setLambda(0.75f);
-		islandShadows.setShadowIntensity(0.65f);
-		islandShadows.setShadowZExtend(260f);
-		islandShadows.setShadowZFadeLength(45f);
-		islandShadows.setEdgeFilteringMode(EdgeFilteringMode.PCFPOISSON);
-		islandShadows.setEdgesThickness(2);
+		if (!isLowGraphics()) {
+			// Keep shadows local even with the 17km world and long tactical-camera far plane.
+			// All four samplers are bound for Apple core-profile driver validation.
+			islandShadows = new DirectionalLightShadowFilter(assetManager, 2048, 4);
+			islandShadows.setLight(sun);
+			islandShadows.setLambda(0.75f);
+			islandShadows.setShadowIntensity(0.65f);
+			islandShadows.setShadowZExtend(260f);
+			islandShadows.setShadowZFadeLength(45f);
+			islandShadows.setEdgeFilteringMode(EdgeFilteringMode.PCFPOISSON);
+			islandShadows.setEdgesThickness(2);
+		}
 
 		// Sun disc (billboard in Sky bucket, renders at sky depth)
 		Quad sunQuad = new Quad(400, 400);
@@ -914,7 +967,7 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		waterFilter.setLightDirection(sun.getDirection());
 		waterFilter.setLightColor(ColorRGBA.White);
 		waterFilter.setCausticsIntensity(0.83f);
-		WaterQualitySettings.configure(waterFilter);
+		WaterQualitySettings.configure(waterFilter, isLowGraphics());
 		waterFilter.setFoamIntensity(0.25f);
 		waterFilter.setFoamExistence(new Vector3f(0.05f, 1.1f, 0.3f));
 		waterFilter.setFoamHardness(1.2f);
@@ -926,25 +979,31 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		fogFilter.setFogDistance(2000f);
 		fogFilter.setFogDensity(1.0f);
 		fogFilter.setFogColor(new ColorRGBA(0.02f, 0.04f, 0.12f, 1f));
-		fpp.addFilter(islandShadows);
-		islandOcclusion = new SSAOFilter(2f, 1.4f, 0.25f, 0.12f);
-		islandOcclusion.setApproximateNormals(true);
-		fpp.addFilter(islandOcclusion);
+		if (!isLowGraphics()) {
+			fpp.addFilter(islandShadows);
+			islandOcclusion = new SSAOFilter(2f, 1.4f, 0.25f, 0.12f);
+			islandOcclusion.setApproximateNormals(true);
+			fpp.addFilter(islandOcclusion);
+		}
 		fpp.addFilter(fogFilter);
 
 		fpp.addFilter(waterFilter);
-		godRaysFilter = new UnderwaterGodRaysFilter();
-		fpp.addFilter(godRaysFilter);
+		if (!isLowGraphics()) {
+			godRaysFilter = new UnderwaterGodRaysFilter();
+			fpp.addFilter(godRaysFilter);
+		}
 		underwaterParticles = new UnderwaterParticles(assetManager);
 		rootNode.attachChild(underwaterParticles.geometry());
 		// Trails, underwater effects and bubble wakes draw after water and fog, which would otherwise
 		// obscure them using the depth of the sky or seabed behind them.
 		fpp.addFilter(new com.jme3.post.filters.TranslucentBucketFilter());
-		// Bloom on glowing objects only (the team lights), so the rest of the scene keeps its look
-		var bloom = new SelectiveBloomFilter();
-		bloom.setBloomIntensity(2.5f);
-		bloom.setBlurScale(1.6f);
-		fpp.addFilter(bloom);
+		if (!isLowGraphics()) {
+			// Bloom on glowing objects only (the team lights), so the rest of the scene keeps its look
+			var bloom = new SelectiveBloomFilter();
+			bloom.setBloomIntensity(2.5f);
+			bloom.setBlurScale(1.6f);
+			fpp.addFilter(bloom);
+		}
 		fpp.addFilter(new ToneMapFilter(new Vector3f(4f, 4f, 4f)));
 		// FXAA softens foliage silhouettes and provides antialiasing when filter MSAA is unavailable.
 		var antialiasing = new FXAAFilter();
@@ -1297,6 +1356,8 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			var palette = new CommandPaletteState();
 			palette.simManager = standaloneSimManager;
 			palette.overlays = overlayConfig;
+			palette.treesEnabled = this::isTreesEnabled;
+			palette.onToggleTrees = this::setTreesEnabled;
 			palette.onHelp = this::toggleHudHelp;
 			palette.onNewMap = () -> {
 				standaloneSeed = java.util.concurrent.ThreadLocalRandom.current().nextLong();
@@ -1480,15 +1541,16 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 				if (goFull) {
 					// Use GLFW to get monitor resolution (works on Mac, no AWT)
 					long monitor = org.lwjgl.glfw.GLFW.glfwGetPrimaryMonitor();
-					var vidMode = org.lwjgl.glfw.GLFW.glfwGetVideoMode(monitor);
+					var vidMode = monitor != 0L ? org.lwjgl.glfw.GLFW.glfwGetVideoMode(monitor) : null;
 					if (vidMode != null) {
 						s.setWidth(vidMode.width());
 						s.setHeight(vidMode.height());
 					}
 				} else {
-					s.setWidth(1920);
-					s.setHeight(1080);
+					s.setWidth(isLowGraphics() ? 1280 : 1920);
+					s.setHeight(isLowGraphics() ? 720 : 1080);
 				}
+				releaseDropCallback(org.lwjgl.glfw.GLFW.glfwGetCurrentContext());
 				getContext().restart();
 				return null;
 			});
@@ -1564,10 +1626,8 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		long win = org.lwjgl.glfw.GLFW.glfwGetCurrentContext();
 		if (win == 0 || win == dropCallbackWindow)
 			return;
-		if (dropCallback != null)
-			dropCallback.free();
-		dropCallbackWindow = win;
-		dropCallback = org.lwjgl.glfw.GLFW.glfwSetDropCallback(win, (window, count, names) -> {
+		releaseDropCallback(0L);
+		var callback = org.lwjgl.glfw.GLFWDropCallback.create((window, count, names) -> {
 			for (int i = 0; i < count; i++) {
 				String dropped = org.lwjgl.glfw.GLFWDropCallback.getName(names, i);
 				if (isZipArchivePath(dropped)) {
@@ -1586,6 +1646,21 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 				}
 			}
 		});
+		var previous = org.lwjgl.glfw.GLFW.glfwSetDropCallback(win, callback);
+		if (previous != null && previous != callback)
+			previous.free();
+		dropCallback = callback;
+		dropCallbackWindow = win;
+	}
+
+	private void releaseDropCallback(long activeWindow) {
+		if (activeWindow != 0L && activeWindow == dropCallbackWindow)
+			org.lwjgl.glfw.GLFW.glfwSetDropCallback(activeWindow, null);
+		if (dropCallback != null) {
+			dropCallback.free();
+			dropCallback = null;
+		}
+		dropCallbackWindow = 0L;
 	}
 
 	private static void configureNativeAwt() {
@@ -1603,9 +1678,12 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		System.setProperty("java.home", runtimeDir.toString());
 		try (var in = SubmarineScene3D.class
 				.getResourceAsStream("/META-INF/native-image/searobots-fonts/fontconfig.bfc")) {
+			// ${java.home}/lib must exist even without fontconfig.bfc: on Linux, X11FontManager only
+			// falls back to system libfontconfig when it can search that directory and finds no
+			// OS-specific file there. A missing directory leaves no logical font configuration.
+			var libDir = runtimeDir.resolve("lib");
+			java.nio.file.Files.createDirectories(libDir);
 			if (in != null) {
-				var libDir = runtimeDir.resolve("lib");
-				java.nio.file.Files.createDirectories(libDir);
 				var fc = libDir.resolve("fontconfig.bfc");
 				if (!java.nio.file.Files.exists(fc) || java.nio.file.Files.size(fc) == 0) {
 					var tmp = java.nio.file.Files.createTempFile(libDir, "fontconfig-", ".tmp");
@@ -2514,6 +2592,65 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		return debugMode;
 	}
 
+	boolean isLowGraphics() {
+		return graphicsQuality == GraphicsQuality.LOW;
+	}
+
+	boolean hasGodRaysFilter() {
+		return godRaysFilter != null;
+	}
+
+	public boolean isTreesEnabled() {
+		return treesEnabled;
+	}
+
+	public void setTreesEnabled(boolean enabled) {
+		treesEnabled = enabled;
+		if (trees != null) {
+			trees.setCullHint(enabled ? Spatial.CullHint.Inherit : Spatial.CullHint.Always);
+			var ctrl = trees.getControl(IslandForestControl.class);
+			if (ctrl != null)
+				ctrl.setEnabled(enabled);
+		}
+		if (islandScenery != null) {
+			islandScenery.setCullHint(enabled ? Spatial.CullHint.Inherit : Spatial.CullHint.Always);
+			var ctrl = islandScenery.getControl(IslandSceneryControl.class);
+			if (ctrl != null)
+				ctrl.setEnabled(enabled);
+		}
+		if (enabled && trees == null && !treesLoading && displayedTerrain != null && terrainQuad != null
+				&& standaloneWorld != null) {
+			treesLoading = true;
+			var terrain = displayedTerrain;
+			var quad = terrainQuad;
+			long seed = standaloneWorld.config().worldSeed();
+			loadingWorker.submit(() -> {
+				Node forest = TreeScatter.prepare(terrain, quad, assetManager, seed);
+				enqueue(() -> {
+					treesLoading = false;
+					if (displayedTerrain != terrain || terrainQuad != quad) {
+						forest.getControl(IslandForestControl.class).close();
+						return null;
+					}
+					trees = forest;
+					var forestCtrl = trees.getControl(IslandForestControl.class);
+					forestCtrl.setCamera(cam);
+					forestCtrl.setEnabled(treesEnabled);
+					trees.setCullHint(treesEnabled ? Spatial.CullHint.Inherit : Spatial.CullHint.Always);
+					rootNode.attachChild(trees);
+					rootNode.updateGeometricState();
+					if (islandScenery == null) {
+						islandScenery = IslandSceneryControl.create(terrain, quad, assetManager, cam, seed);
+						islandScenery.getControl(IslandSceneryControl.class).setEnabled(treesEnabled);
+						islandScenery.setCullHint(treesEnabled ? Spatial.CullHint.Inherit : Spatial.CullHint.Always);
+						rootNode.attachChild(islandScenery);
+					}
+					return null;
+				});
+			});
+		}
+	}
+
 	public boolean isGodRaysEnabled() {
 		return godRaysEnabled;
 	}
@@ -2655,15 +2792,24 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		orbitAzimuth = FastMath.QUARTER_PI;
 		orbitElevation = 0.4f;
 
-		// Scatter trees on vegetated terrain
+		// Scatter trees on vegetated terrain when enabled
 		trees = prepared.forest();
-		trees.getControl(IslandForestControl.class).setCamera(cam);
-		rootNode.attachChild(trees);
+		if (trees != null) {
+			var forestCtrl = trees.getControl(IslandForestControl.class);
+			forestCtrl.setCamera(cam);
+			forestCtrl.setEnabled(treesEnabled);
+			trees.setCullHint(treesEnabled ? Spatial.CullHint.Inherit : Spatial.CullHint.Always);
+			rootNode.attachChild(trees);
+		}
 		// Update ancestors before snapshotting: a subtree update can inherit stale empty light lists.
 		rootNode.updateGeometricState();
-		islandScenery = IslandSceneryControl.create(terrain, terrainQuad, assetManager, cam,
-				world.config().worldSeed());
-		rootNode.attachChild(islandScenery);
+		if (treesEnabled) {
+			islandScenery = IslandSceneryControl.create(terrain, terrainQuad, assetManager, cam,
+					world.config().worldSeed());
+			rootNode.attachChild(islandScenery);
+			if (trees == null)
+				setTreesEnabled(true);
+		}
 
 		System.out.println("attachTerrain: done, worldWidth=" + worldW);
 
@@ -2693,11 +2839,7 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		loadingWorker.shutdownNow();
 		if (standaloneSimManager != null)
 			standaloneSimManager.stop();
-		if (dropCallback != null) {
-			dropCallback.free();
-			dropCallback = null;
-			dropCallbackWindow = 0;
-		}
+		releaseDropCallback(0L);
 		if (terrainWork != null && terrainWork.isDone()) {
 			try {
 				terrainWork.get().close();
@@ -2759,10 +2901,13 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		if (sunBillboard != null)
 			sunBillboard.setCullHint(sunUp ? Spatial.CullHint.Never : Spatial.CullHint.Always);
 		float camY = cam.getLocation().y; // jME Y = sim depth (negative = underwater)
-		islandOcclusion.setEnabled(!debugMode && atmosphereEnabled && camY >= 0 && camY < 180f);
-		float shadowIntensity = sunShadowIntensity(debugMode, atmosphereEnabled, sunElev, camY);
-		islandShadows.setEnabled(shadowIntensity > 0f);
-		islandShadows.setShadowIntensity(shadowIntensity);
+		if (islandOcclusion != null)
+			islandOcclusion.setEnabled(!debugMode && atmosphereEnabled && camY >= 0 && camY < 180f);
+		if (islandShadows != null) {
+			float shadowIntensity = sunShadowIntensity(debugMode, atmosphereEnabled, sunElev, camY);
+			islandShadows.setEnabled(shadowIntensity > 0f);
+			islandShadows.setShadowIntensity(shadowIntensity);
+		}
 
 		// Sun direction: east-to-west arc through zenith
 		// jME: X=east, Y=up. Light direction = where light travels (opposite of sun position)

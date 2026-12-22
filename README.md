@@ -98,8 +98,11 @@ The viewer opens straight into a live **Gemini vs. Claude** duel framed by the a
   3D sonar wave spheres, **1–6** / **.** to speed up or jump to the next action event, **F3** for water/atmosphere
   settings, and **H** for all controls.
 
-For the full keyboard reference, all 8 camera modes, and CLI flags (`--ships`, `--extra-cp`,
-`--seed`, `--replay`), see the **[Viewer Guide](docs/viewer-guide.md)**.
+- On laptops, integrated GPUs, or software OpenGL, pass **`--graphics low`** at startup (720p, FXAA without MSAA, lighter
+  water reflections, skips shadows/SSAO/godrays/bloom, and disables island trees by default; toggle trees anytime via **F3** or **Esc**).
+
+For the full keyboard reference, all 8 camera modes, and CLI flags (`--graphics`, `--no-trees`,
+`--ships`, `--extra-cp`, `--seed`, `--replay`), see the **[Viewer Guide](docs/viewer-guide.md)**.
 
 ---
 

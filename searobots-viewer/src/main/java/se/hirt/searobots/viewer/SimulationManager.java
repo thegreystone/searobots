@@ -62,16 +62,21 @@ final class SimulationManager {
 		if (java.nio.file.Files.isDirectory(local))
 			return local;
 		if (System.getProperty("org.graalvm.nativeimage.imagecode") != null) {
-			String localAppData = System.getenv("LOCALAPPDATA");
-			if (localAppData != null && !localAppData.isBlank())
-				return Path.of(localAppData, "SeaRobots", "replays");
 			String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+			if (os.contains("win")) {
+				String localAppData = System.getenv("LOCALAPPDATA");
+				if (localAppData != null && !localAppData.isBlank())
+					return Path.of(localAppData, "SeaRobots", "replays");
+			}
 			String home = System.getProperty("user.home", ".");
 			if (os.contains("mac"))
 				return Path.of(home, "Library", "Application Support", "SeaRobots", "replays");
 			String xdg = System.getenv("XDG_DATA_HOME");
-			if (xdg != null && !xdg.isBlank())
-				return Path.of(xdg, "searobots", "replays");
+			if (xdg != null && !xdg.isBlank()) {
+				Path xdgPath = Path.of(xdg);
+				if (xdgPath.isAbsolute())
+					return xdgPath.resolve("searobots").resolve("replays");
+			}
 			return Path.of(home, ".local", "share", "searobots", "replays");
 		}
 		return local;

@@ -57,6 +57,8 @@ final class CommandPaletteState extends BaseAppState {
 	// Toggle state references
 	SimulationManager simManager;
 	OverlayConfig overlays;
+	java.util.function.BooleanSupplier treesEnabled;
+	java.util.function.Consumer<Boolean> onToggleTrees;
 
 	@Override
 	protected void initialize(Application app) {
@@ -92,6 +94,8 @@ final class CommandPaletteState extends BaseAppState {
 		addAction(window, "[H] Controls", onHelp);
 		if (overlays != null)
 			addToggle(window, "[S] Sonar pings", overlays.pings, v -> overlays.pings = v);
+		if (treesEnabled != null && onToggleTrees != null)
+			addToggle(window, "Island trees", treesEnabled.getAsBoolean(), onToggleTrees);
 
 		// Toggles
 		if (simManager != null) {

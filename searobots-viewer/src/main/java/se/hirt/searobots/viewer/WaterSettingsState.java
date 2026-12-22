@@ -84,7 +84,9 @@ final class WaterSettingsState extends BaseAppState {
 		window.addChild(new Label("-- Effects --"));
 		if (scene != null) {
 			addToggle(window, "Atmosphere", scene.isAtmosphereEnabled(), v -> scene.setAtmosphereEnabled(v));
-			addToggle(window, "God Rays", scene.isGodRaysEnabled(), v -> scene.setGodRaysEnabled(v));
+			if (scene.hasGodRaysFilter())
+				addToggle(window, "God Rays", scene.isGodRaysEnabled(), v -> scene.setGodRaysEnabled(v));
+			addToggle(window, "Island Trees", scene.isTreesEnabled(), v -> scene.setTreesEnabled(v));
 			addToggle(window, "Debug Mode (no effects)", scene.isDebugMode(), v -> scene.setDebugMode(v));
 		}
 
@@ -138,10 +140,11 @@ final class WaterSettingsState extends BaseAppState {
 				v -> waterFilter.setShininess(v / 100f));
 
 		// Caustics & God Rays
-		window.addChild(new Label("-- Caustics & God Rays --"));
+		window.addChild(
+				new Label(scene == null || scene.hasGodRaysFilter() ? "-- Caustics & God Rays --" : "-- Caustics --"));
 		addSlider(window, "Caustics", 0, 100, (int) (waterFilter.getCausticsIntensity() * 100),
 				v -> waterFilter.setCausticsIntensity(v / 100f));
-		if (scene != null) {
+		if (scene != null && scene.hasGodRaysFilter()) {
 			addSlider(window, "God Rays", 0, 200, Math.round(scene.getGodRaysIntensity() * 100),
 					v -> scene.setGodRaysIntensity(v / 100f));
 		}

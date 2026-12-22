@@ -51,11 +51,15 @@ final class WaterQualitySettings {
 	}
 
 	static void configure(WaterFilter water) {
-		water.setReflectionMapSize(1024);
+		configure(water, false);
+	}
+
+	static void configure(WaterFilter water, boolean lowGraphics) {
+		water.setReflectionMapSize(lowGraphics ? 256 : 1024);
 		// Keep overhead views transparent while retaining strong reflections at grazing angles.
 		water.setRefractionConstant(0.035f);
 		water.setShininess(0.85f);
-		water.setUseHQShoreline(true);
+		water.setUseHQShoreline(!lowGraphics);
 		water.setFoamTexture(foamTexture());
 		water.setCausticsTexture(UnderwaterGodRaysFilter.waveLensTexture());
 		water.setFoamIntensity(0.45f);

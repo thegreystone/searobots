@@ -43,6 +43,33 @@ import static org.junit.jupiter.api.Assertions.*;
 class ViewerLaunchArgsTest {
 
 	@Test
+	void graphicsPresetAndTreesFlagsDefaultToHighAndRespectOverrides() {
+		var defaults = SubmarineScene3D.parseLaunchArgs(new String[0]);
+		assertEquals(SubmarineScene3D.GraphicsQuality.HIGH, defaults.graphicsQuality());
+		assertTrue(defaults.treesEnabled());
+
+		var low = SubmarineScene3D.parseLaunchArgs(new String[] {"--graphics", "low", "match.srl"});
+		assertEquals(SubmarineScene3D.GraphicsQuality.LOW, low.graphicsQuality());
+		assertFalse(low.treesEnabled());
+		assertEquals("match.srl", low.replayPath());
+
+		var lowWithTrees = SubmarineScene3D
+				.parseLaunchArgs(new String[] {"--graphics=LOW", "--trees", "--seed", "0x2c"});
+		assertEquals(SubmarineScene3D.GraphicsQuality.LOW, lowWithTrees.graphicsQuality());
+		assertTrue(lowWithTrees.treesEnabled());
+		assertEquals(0x2cL, lowWithTrees.seed());
+
+		var highWithoutTrees = SubmarineScene3D.parseLaunchArgs(new String[] {"--graphics", "high", "--no-trees"});
+		assertEquals(SubmarineScene3D.GraphicsQuality.HIGH, highWithoutTrees.graphicsQuality());
+		assertFalse(highWithoutTrees.treesEnabled());
+
+		assertThrows(IllegalArgumentException.class,
+				() -> SubmarineScene3D.parseLaunchArgs(new String[] {"--graphics", "ultra"}));
+		assertThrows(IllegalArgumentException.class,
+				() -> SubmarineScene3D.parseLaunchArgs(new String[] {"--graphics"}));
+	}
+
+	@Test
 	void extraClasspathFlagDiscoversServiceProvidersWithoutExplicitShipSelectors(@TempDir
 	Path tempDir) throws Exception {
 		String controllerClass = "com.example.external.ServiceViewerSub";

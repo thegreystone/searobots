@@ -111,4 +111,17 @@ class WaterQualitySettingsTest {
 			logger.removeHandler(handler);
 		}
 	}
+
+	@Test
+	void lowGraphicsReducesReflectionMapAndDisablesHqShoreline() {
+		var high = new WaterFilter();
+		WaterQualitySettings.configure(high, false);
+		assertEquals(1024, high.getReflectionMapSize());
+		assertTrue(high.isUseHQShoreline());
+
+		var low = new WaterFilter();
+		WaterQualitySettings.configure(low, true);
+		assertEquals(256, low.getReflectionMapSize());
+		assertFalse(low.isUseHQShoreline());
+	}
 }
