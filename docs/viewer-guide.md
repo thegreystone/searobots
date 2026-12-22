@@ -180,7 +180,7 @@ Selections persist across map changes and restarts.
 | `--ship2 <spec>`     | Slot 2 controller alias, display name, or fully-qualified `SubmarineController` class name       |
 | `--extra-cp <paths>` | Comma- or OS-path-separator-delimited JARs or class directories for external controllers (JVM JAR) |
 | `--speed <mult>`     | Initial speed multiplier (`1`, `2`, `4`, `8`, `16`)                                              |
-| `--graphics <tier>`  | Graphics preset: `high` *(default)* or `low` (1280×720, FXAA without MSAA, 256px water reflections, skips shadows/SSAO/godrays/bloom, and disables island trees by default) |
+| `--graphics <tier>`  | Graphics preset: `high` *(default on hardware GPUs)* or `low` *(auto-selected on software OpenGL such as `llvmpipe`)* — 1280×720, FXAA without MSAA, 256px water reflections, skips shadows/SSAO/godrays/bloom, and disables island trees by default |
 | `--no-trees` / `--trees` | Disable or force-enable procedural island trees at startup (also toggleable live via **F3** / **Esc**) |
 | `--showreel ...`     | Run offline showreel scouting and video rendering (see [Showreel](showreel.md))                  |
 

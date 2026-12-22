@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=SeaRobots
+GenericName=Submarine Combat Viewer
+Comment=Watch programmable submarines battle in 3D, live or from replays
+Exec=searobots-viewer %f
+Icon=searobots-viewer
+Terminal=false
+Categories=Game;Simulation;
+StartupWMClass=SeaRobots

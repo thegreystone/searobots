@@ -328,6 +328,14 @@
       ]
     },
     {
+      "type": "com.jme3.system.lwjgl.LwjglWindow",
+      "fields": [
+        {
+          "name": "RENDER_CONFIGS"
+        }
+      ]
+    },
+    {
       "type": "com.jme3.texture.TextureProcessor",
       "methods": [
         {

@@ -319,6 +319,9 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 	private Node skyEnvironment;
 	private LightProbe islandProbe;
 	private GraphicsQuality graphicsQuality = GraphicsQuality.HIGH;
+	// Standalone launch without --graphics: drop to LOW on a software OpenGL renderer.
+	private boolean autoGraphics;
+	private Boolean treesOverride;
 	private volatile boolean treesEnabled = true;
 	private volatile boolean treesLoading;
 	private DirectionalLightShadowFilter islandShadows;
@@ -422,6 +425,7 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			launch = parseLaunchArgs(args);
 		} catch (IllegalArgumentException e) {
 			System.err.println(e.getMessage());
+			System.exit(2);
 			return;
 		}
 		SimConfigState.applyCliOverrides(launch.ships(), launch.ship1(), launch.ship2(), launch.extraCp(),
@@ -457,6 +461,8 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		var app = new SubmarineScene3D();
 		app.standalone = true;
 		app.graphicsQuality = launch.graphicsQuality();
+		app.autoGraphics = !launch.graphicsExplicit();
+		app.treesOverride = launch.treesOverride();
 		app.treesEnabled = launch.treesEnabled();
 		if (app.isLowGraphics())
 			app.godRaysEnabled = false;
@@ -503,11 +509,13 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		app.initialSpeedMultiplier = launch.speedMultiplier();
 		app.standaloneGenerator = new se.hirt.searobots.engine.WorldGenerator();
 
+		LinuxDesktopIntegration.installWindowIdentity();
 		app.start();
 	}
 
 	record LaunchOptions(String replayPath, Long seed, String ships, String ship1, String ship2, String extraCp,
-			Integer speedMultiplier, GraphicsQuality graphicsQuality, boolean treesEnabled) {
+			Integer speedMultiplier, GraphicsQuality graphicsQuality, boolean graphicsExplicit, Boolean treesOverride,
+			boolean treesEnabled) {
 	}
 
 	static LaunchOptions parseLaunchArgs(String[] args) {
@@ -519,8 +527,8 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		String extraCp = null;
 		Integer speed = null;
 		String graphicsProp = System.getProperty("searobots.graphics");
-		GraphicsQuality graphics = (graphicsProp != null && !graphicsProp.isBlank())
-				? GraphicsQuality.parse(graphicsProp) : GraphicsQuality.HIGH;
+		boolean graphicsExplicit = graphicsProp != null && !graphicsProp.isBlank();
+		GraphicsQuality graphics = graphicsExplicit ? GraphicsQuality.parse(graphicsProp) : GraphicsQuality.HIGH;
 		String treesProp = System.getProperty("searobots.trees");
 		Boolean treesOverride = (treesProp != null && !treesProp.isBlank()) ? Boolean.parseBoolean(treesProp.trim())
 				: null;
@@ -532,6 +540,7 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			}
 			if (arg.startsWith("--graphics=")) {
 				graphics = GraphicsQuality.parse(arg.substring("--graphics=".length()));
+				graphicsExplicit = true;
 				continue;
 			}
 			switch (arg) {
@@ -539,6 +548,7 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 				if (i + 1 >= args.length)
 					throw new IllegalArgumentException("Missing value for --graphics (expected 'low' or 'high')");
 				graphics = GraphicsQuality.parse(args[++i]);
+				graphicsExplicit = true;
 			}
 			case "--trees" -> treesOverride = Boolean.TRUE;
 			case "--no-trees" -> treesOverride = Boolean.FALSE;
@@ -605,7 +615,19 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			}
 		}
 		boolean treesEnabled = treesOverride != null ? treesOverride : graphics != GraphicsQuality.LOW;
-		return new LaunchOptions(replayPath, seed, ships, ship1, ship2, extraCp, speed, graphics, treesEnabled);
+		return new LaunchOptions(replayPath, seed, ships, ship1, ship2, extraCp, speed, graphics, graphicsExplicit,
+				treesOverride, treesEnabled);
+	}
+
+	private static final List<String> SOFTWARE_RENDERERS = List.of("llvmpipe", "softpipe", "swrast", "lavapipe",
+			"apple software renderer", "microsoft basic render driver", "gdi generic");
+
+	/** True for an OpenGL GL_RENDERER string from a CPU rasterizer (Mesa llvmpipe and friends). */
+	static boolean isSoftwareRenderer(String glRenderer) {
+		if (glRenderer == null)
+			return false;
+		String renderer = glRenderer.toLowerCase(java.util.Locale.ROOT);
+		return SOFTWARE_RENDERERS.stream().anyMatch(renderer::contains);
 	}
 
 	static boolean isReplayFilePath(String path) {
@@ -690,6 +712,8 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 
 	@Override
 	public void simpleInitApp() {
+		if (autoGraphics)
+			autoSelectGraphicsForRenderer(org.lwjgl.opengl.GL11.glGetString(org.lwjgl.opengl.GL11.GL_RENDERER));
 		setDisplayStatView(false);
 		setDisplayFps(TRACK_FPS);
 		flyCam.setEnabled(false);
@@ -761,7 +785,12 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 				setupWork.get();
 				setupWork = null;
 			} else {
+				long started = System.nanoTime();
 				setupStep.action().run();
+				if (TRACK_FPS)
+					System.out.printf("[setup] %s %d ms%n", setupStep.message(),
+							(System.nanoTime() - started) / 1_000_000);
+				LinuxDesktopIntegration.pumpEvents(this);
 			}
 			setupStep = null;
 		} catch (Exception e) {
@@ -790,7 +819,11 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 					prepared.close(); // A newer request superseded this detached scene.
 				} else {
 					loadingStatus = new LoadingStatus(.92f, "Preparing the scene...");
+					long started = System.nanoTime();
 					attachTerrain(prepared);
+					if (TRACK_FPS)
+						System.out.printf("[setup] attachTerrain %d ms%n", (System.nanoTime() - started) / 1_000_000);
+					LinuxDesktopIntegration.pumpEvents(this);
 					if (standaloneMapRenderer != null)
 						standaloneMapRenderer.setWorld(prepared.world(), prepared.mapImage());
 					worldInstalled = true;
@@ -951,7 +984,7 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		rootNode.attachChild(sunBillboard);
 
 		// Water surface (after sky so reflections pick it up)
-		fpp = createFilterPostProcessor(assetManager, renderer, settings.getSamples());
+		fpp = createFilterPostProcessor(assetManager, renderer, isLowGraphics() ? 0 : settings.getSamples());
 		waterFilter = new AtmosphereWaterFilter(rootNode, sun.getDirection().mult(-1));
 		waterFilter.setWaterHeight(0f);
 		waterFilter.setSpeed(0.45f);
@@ -2596,6 +2629,29 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 		return graphicsQuality == GraphicsQuality.LOW;
 	}
 
+	/**
+	 * Without an explicit --graphics, a software renderer gets the LOW preset: HIGH renders 15-24 s
+	 * frames on llvmpipe, long enough for desktops to flag the window as not responding. Runs
+	 * before the setup steps, which read the quality when they build the scene.
+	 */
+	private void autoSelectGraphicsForRenderer(String glRenderer) {
+		if (isLowGraphics() || !isSoftwareRenderer(glRenderer))
+			return;
+		System.out.println("Software OpenGL renderer detected (" + glRenderer
+				+ "); auto-selecting --graphics low (pass --graphics high to override)");
+		graphicsQuality = GraphicsQuality.LOW;
+		godRaysEnabled = false;
+		treesEnabled = treesOverride != null ? treesOverride : false;
+		settings.setSamples(0);
+		if (!settings.isFullscreen()) {
+			settings.setWidth(1280);
+			settings.setHeight(720);
+			long window = org.lwjgl.glfw.GLFW.glfwGetCurrentContext();
+			if (window != 0L)
+				org.lwjgl.glfw.GLFW.glfwSetWindowSize(window, 1280, 720);
+		}
+	}
+
 	boolean hasGodRaysFilter() {
 		return godRaysFilter != null;
 	}
@@ -2625,7 +2681,18 @@ public final class SubmarineScene3D extends SimpleApplication implements se.hirt
 			var quad = terrainQuad;
 			long seed = standaloneWorld.config().worldSeed();
 			loadingWorker.submit(() -> {
-				Node forest = TreeScatter.prepare(terrain, quad, assetManager, seed);
+				Node forest;
+				try {
+					forest = TreeScatter.prepare(terrain, quad, assetManager, seed);
+				} catch (RuntimeException | Error e) {
+					// Clear the flag so the next toggle can retry.
+					enqueue(() -> {
+						treesLoading = false;
+						return null;
+					});
+					System.err.println("Planting island forests failed: " + e);
+					throw e;
+				}
 				enqueue(() -> {
 					treesLoading = false;
 					if (displayedTerrain != terrain || terrainQuad != quad) {

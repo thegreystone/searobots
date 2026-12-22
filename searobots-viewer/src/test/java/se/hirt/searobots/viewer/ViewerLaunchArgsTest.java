@@ -70,6 +70,57 @@ class ViewerLaunchArgsTest {
 	}
 
 	@Test
+	void graphicsAndTreesTrackWhetherTheyWereRequestedExplicitly() {
+		var defaults = SubmarineScene3D.parseLaunchArgs(new String[] {"--seed", "1234"});
+		assertFalse(defaults.graphicsExplicit());
+		assertNull(defaults.treesOverride());
+
+		assertTrue(SubmarineScene3D.parseLaunchArgs(new String[] {"--graphics", "high"}).graphicsExplicit());
+		assertTrue(SubmarineScene3D.parseLaunchArgs(new String[] {"--graphics=low"}).graphicsExplicit());
+		assertEquals(Boolean.TRUE, SubmarineScene3D.parseLaunchArgs(new String[] {"--trees"}).treesOverride());
+		assertEquals(Boolean.FALSE, SubmarineScene3D.parseLaunchArgs(new String[] {"--no-trees"}).treesOverride());
+
+		String previousGraphics = System.getProperty("searobots.graphics");
+		String previousTrees = System.getProperty("searobots.trees");
+		try {
+			System.setProperty("searobots.graphics", "high");
+			System.setProperty("searobots.trees", "false");
+			var fromProperties = SubmarineScene3D.parseLaunchArgs(new String[0]);
+			assertTrue(fromProperties.graphicsExplicit());
+			assertEquals(Boolean.FALSE, fromProperties.treesOverride());
+		} finally {
+			restoreProperty("searobots.graphics", previousGraphics);
+			restoreProperty("searobots.trees", previousTrees);
+		}
+	}
+
+	private static void restoreProperty(String key, String value) {
+		if (value == null)
+			System.clearProperty(key);
+		else
+			System.setProperty(key, value);
+	}
+
+	@Test
+	void recognizesSoftwareOpenGlRenderers() {
+		assertTrue(SubmarineScene3D.isSoftwareRenderer("llvmpipe (LLVM 20.1.2, 256 bits)"));
+		assertTrue(SubmarineScene3D.isSoftwareRenderer("Mesa softpipe"));
+		assertTrue(SubmarineScene3D.isSoftwareRenderer("Software Rasterizer (swrast)"));
+		assertTrue(SubmarineScene3D.isSoftwareRenderer("kms_swrast"));
+		assertTrue(SubmarineScene3D.isSoftwareRenderer("lavapipe"));
+		assertTrue(SubmarineScene3D.isSoftwareRenderer("Apple Software Renderer"));
+		assertTrue(SubmarineScene3D.isSoftwareRenderer("Microsoft Basic Render Driver"));
+		assertTrue(SubmarineScene3D.isSoftwareRenderer("GDI Generic"));
+
+		assertFalse(SubmarineScene3D.isSoftwareRenderer(null));
+		assertFalse(SubmarineScene3D.isSoftwareRenderer(""));
+		assertFalse(SubmarineScene3D.isSoftwareRenderer("NVIDIA GeForce RTX 5080/PCIe/SSE2"));
+		assertFalse(SubmarineScene3D.isSoftwareRenderer("Apple M4"));
+		assertFalse(SubmarineScene3D.isSoftwareRenderer("AMD Radeon Graphics (radeonsi, gfx1103_r1, LLVM 20.1.2)"));
+		assertFalse(SubmarineScene3D.isSoftwareRenderer("Mesa Intel(R) Graphics (RPL-P)"));
+	}
+
+	@Test
 	void extraClasspathFlagDiscoversServiceProvidersWithoutExplicitShipSelectors(@TempDir
 	Path tempDir) throws Exception {
 		String controllerClass = "com.example.external.ServiceViewerSub";

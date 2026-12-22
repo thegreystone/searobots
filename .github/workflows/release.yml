@@ -96,6 +96,9 @@ jobs:
             exit 1
           fi
           cp "${so_files[@]}" "$STAGE/"
+          cp installer/linux/searobots-viewer.desktop installer/linux/install-desktop-entry.sh "$STAGE/"
+          chmod +x "$STAGE/install-desktop-entry.sh"
+          cp searobots-viewer/src/main/resources/icons/searobots-256.png "$STAGE/searobots-viewer.png"
           tar -C target -czf "target/searobots-viewer-${VERSION}-${{ matrix.suffix }}.tar.gz" \
             "searobots-viewer-${VERSION}-${{ matrix.suffix }}"
 

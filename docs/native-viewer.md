@@ -7,6 +7,7 @@ file association via **Inno Setup 6**, and Authenticode-signed with **Certum Sim
 ## Contents
 
 - [Viewing Combat Logs](#viewing-combat-logs)
+- [Linux Desktop Integration](#linux-desktop-integration)
 - [Building Locally](#building-locally)
 - [Windows Installer (Inno Setup)](#windows-installer-inno-setup)
 - [Signing Windows Artifacts (SimplySign)](#signing-windows-artifacts-simplysign)
@@ -34,6 +35,21 @@ of five ways:
 5. **Command palette**: press `Esc` and click **Load latest replay** (reads newest `.srl` from
    `./replays` when present, or `%LOCALAPPDATA%\SeaRobots\replays` / `~/.local/share/searobots/replays`
    in installed native builds).
+
+## Linux Desktop Integration
+
+The Linux viewer identifies its window as `SeaRobots` (Wayland `app_id` and X11 `WM_CLASS`), so
+GNOME and other desktops show **SeaRobots** in the top bar, Alt-Tab and any "not responding"
+dialog. To also get the SeaRobots icon and an application-menu entry that opens `.srl` files and
+`.zip` replay archives, run this once from the unpacked `.tar.gz`:
+
+```bash
+./install-desktop-entry.sh
+```
+
+It writes `~/.local/share/applications/searobots-viewer.desktop` (or under `$XDG_DATA_HOME`)
+pointing at the folder it was run from, so run it again if you move the folder. To remove the
+entry, delete that file.
 
 ## Building Locally
 
